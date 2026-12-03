@@ -113,8 +113,13 @@ fi
 say "8/8 Cron: nightly backup + auto-deploy from GitHub"
 chmod +x deploy/*.sh
 mkdir -p /opt/backups/avfast-online
-crontab -l 2>/dev/null | grep -q avfast-online/deploy/backup.sh || (crontab -l 2>/dev/null; echo "40 2 * * * $APP_DIR/deploy/backup.sh >> /var/log/avfast-online-backup.log 2>&1") | crontab -
-crontab -l 2>/dev/null | grep -q avfast-online/deploy/auto-deploy.sh || (crontab -l 2>/dev/null; echo "*/5 * * * * $APP_DIR/deploy/auto-deploy.sh >> /var/log/avfast-online-deploy.log 2>&1") | crontab -
+# (no crontab yet → `crontab -l` fails; must not stop the script under set -e / pipefail)
+CUR=$(crontab -l 2>/dev/null || true)
+NEW="$CUR"
+echo "$CUR" | grep -q avfast-online/deploy/backup.sh || NEW="$NEW"$'\n'"40 2 * * * $APP_DIR/deploy/backup.sh >> /var/log/avfast-online-backup.log 2>&1"
+echo "$CUR" | grep -q avfast-online/deploy/auto-deploy.sh || NEW="$NEW"$'\n'"*/5 * * * * $APP_DIR/deploy/auto-deploy.sh >> /var/log/avfast-online-deploy.log 2>&1"
+[ "$NEW" != "$CUR" ] && printf '%s\n' "$NEW" | sed '/^$/d' | crontab -
+echo "cron ok"
 
 say "Done"
 curl -s -o /dev/null -w "https://$DOMAIN → HTTP %{http_code}\n" "https://$DOMAIN/" || true
