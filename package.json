@@ -1,0 +1,22 @@
+{
+  "name": "avfast-online",
+  "private": true,
+  "version": "0.1.0",
+  "description": "AvFast.online \u2014 construction site labour: workers, police verification forms, eSSL + mobile face attendance, hours, payouts",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter ./apps/* dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "db:migrate": "pnpm --filter @afb/api db:migrate",
+    "test": "pnpm --filter @afb/shared test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

@@ -1,0 +1,57 @@
+# AvFast.online production stack on the avfast VPS (/opt/avfast-online).
+# Binds ONLY to 127.0.0.1; the host nginx (which also serves avfast.in) proxies avfast.online to it.
+# Required env (/opt/avfast-online/.env — never committed): POSTGRES_PASSWORD, JWT_SECRET, SEED_ADMIN_PASSWORD
+name: avfast-online
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: lab
+      TZ: Asia/Kolkata
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U lab -d lab']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgres://lab:${POSTGRES_PASSWORD}@db:5432/lab
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      CORS_ORIGIN: ${PUBLIC_URL:-https://avfast.online}
+      UPLOAD_DIR: /app/apps/api/uploads
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-admin}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?set SEED_ADMIN_PASSWORD}
+    volumes:
+      - api-uploads:/app/apps/api/uploads
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - '127.0.0.1:${WEB_PORT:-8097}:80'
+
+volumes:
+  db-data:
+  api-uploads:

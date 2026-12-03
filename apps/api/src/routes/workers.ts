@@ -1,0 +1,131 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { admsCmd } from '@afb/shared';
+import { sql, inList } from '../db';
+import { parse } from '../lib/validate';
+import { assertSite, requireAdmin, siteScope } from '../lib/auth';
+import { badRequest, notFound } from '../lib/errors';
+import { clean, like, logActivity } from '../lib/util';
+import { fileField, saveDataUrl } from '../lib/files';
+
+const s = () => z.string().max(1000).optional().nullable();
+const d = () => z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable().or(z.literal(''));
+export const workerSchema = z.object({
+  name: z.string().min(1, 'Name is required').max(150),
+  device_pin: z.string().regex(/^\d{1,9}$/, 'Device ID: numbers only').optional().nullable().or(z.literal('')),
+  father_name: s(), gender: s(), dob: d(), mobile: s(), photo_file: z.string().nullable().optional(),
+  agency_id: z.string().uuid().nullable().optional(), site_id: z.string().uuid().nullable().optional(), work_type_id: z.coerce.number().int().nullable().optional(),
+  work_division: s(), employment_type: z.enum(['contract', 'permanent']).optional(), pay_to: z.enum(['agency', 'worker']).optional(),
+  rate_type: z.enum(['hour', 'day']).optional(), rate: z.coerce.number().min(0).max(100000).optional(), pay_scale: s(),
+  surat_address: s(), native_address: s(), native_village: s(), native_district: s(), native_state: s(), native_police_station: s(), native_police_phone: s(),
+  sarpanch_name: s(), sarpanch_mobile: s(), relative1_name: s(), relative1_mobile: s(), relative2_name: s(), relative2_mobile: s(),
+  landlord_name: s(), landlord_mobile: s(), acquaintance1_name: s(), acquaintance1_mobile: s(), acquaintance2_name: s(), acquaintance2_mobile: s(),
+  aadhaar_no: z.string().regex(/^[\d ]{0,14}$/, 'Aadhaar: 12 digits').optional().nullable(), driving_license_no: s(), election_card_no: s(),
+  bank_name: s(), account_no: s(), ifsc_code: s(), upi_id: s(), joined_on: d(), left_on: d(), status: z.enum(['active', 'left']).optional(),
+  police_status: z.enum(['pending', 'submitted', 'approved', 'rejected']).optional(), police_submitted_on: d(), notes: s(),
+});
+
+/** Supervisors only touch workers of their own sites. */
+async function loadWorker(req: FastifyRequest, id: string) {
+  const [w] = await sql`select * from workers where id = ${id}`;
+  if (!w) throw notFound('Worker not found');
+  if (req.auth.sites !== null && !(w.site_id && req.auth.sites.includes(w.site_id))) throw notFound('Worker not found');
+  return w;
+}
+
+/** When a worker gets a device ID: link earlier device punches with that ID, and send the name to the site's devices. */
+async function afterPinChange(workerId: string, pin: string | null, name: string, siteId: string | null) {
+  if (!pin) return;
+  await sql`update punches set worker_id = ${workerId} where worker_id is null and device_pin = ${pin} and site_id is not null`;
+  if (siteId) for (const dv of await sql`select id from devices where site_id = ${siteId} and is_active`) await sql`insert into device_commands (device_id, command) values (${dv.id}, ${admsCmd.setUser(pin, name)})`;
+}
+
+export default async function workerRoutes(app: FastifyInstance) {
+  app.get('/api/workers', async (req: FastifyRequest<{ Querystring: { q?: string; site_id?: string; agency_id?: string; status?: string; police_status?: string } }>) => {
+    const { q, site_id, agency_id, status = 'active', police_status } = req.query;
+    const scope = siteScope(req, site_id);
+    return sql`select w.id, w.code, w.name, w.mobile, w.device_pin, w.photo_file, w.status, w.police_status, w.rate_type, w.rate, w.pay_to, w.site_id, w.agency_id,
+        (w.face_descriptor is not null) as has_face, s.name as site_name, a.name as agency_name, t.name as work_type
+      from workers w left join sites s on s.id = w.site_id left join agencies a on a.id = w.agency_id left join work_types t on t.id = w.work_type_id
+      where true ${status !== 'all' ? sql`and w.status = ${status}` : sql``}
+      ${inList('w.site_id', scope)}
+      ${agency_id ? sql`and w.agency_id = ${agency_id}` : sql``}
+      ${police_status ? sql`and w.police_status = ${police_status}` : sql``}
+      ${q?.trim() ? sql`and (w.name ilike ${like(q.trim())} or w.code ilike ${like(q.trim())} or w.mobile ilike ${like(q.trim())} or w.device_pin = ${q.trim()})` : sql``}
+      order by w.name limit 1000`;
+  });
+
+  app.get('/api/workers/:id', async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    const w = await loadWorker(req, req.params.id);
+    const docs = await sql`select id, kind, label, file_key, created_at from worker_documents where worker_id = ${w.id} order by created_at`;
+    const [site] = w.site_id ? await sql`select s.*, c.name as company_name, c.address as company_address, c.phone as company_phone from sites s left join companies c on c.id = s.company_id where s.id = ${w.site_id}` : [null];
+    const [agency] = w.agency_id ? await sql`select * from agencies where id = ${w.agency_id}` : [null];
+    const [wt] = w.work_type_id ? await sql`select name from work_types where id = ${w.work_type_id}` : [null];
+    const { face_descriptor, ...rest } = w;
+    return { ...rest, has_face: !!face_descriptor, work_type: wt?.name ?? null, documents: docs, site, agency };
+  });
+
+  const save = async (req: FastifyRequest, id?: string) => {
+    const b = clean(parse(id ? workerSchema.partial() : workerSchema, req.body)) as Record<string, any>;
+    if (req.auth.sites !== null && !id && !b.site_id) throw badRequest('Select the site');
+    assertSite(req, b.site_id);
+    if ('photo_file' in b) b.photo_file = fileField(b.photo_file);
+    if (b.aadhaar_no) b.aadhaar_no = String(b.aadhaar_no).replace(/\D/g, '');
+    if (b.aadhaar_no && b.aadhaar_no.length !== 12) throw badRequest('Aadhaar number must be 12 digits');
+    if (b.status === 'left' && !b.left_on) b.left_on = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+    const old = id ? await loadWorker(req, id) : null;
+    if (b.device_pin) {
+      const [dup] = await sql`select code, name from workers where device_pin = ${b.device_pin} and status = 'active' ${id ? sql`and id <> ${id}` : sql``}`;
+      if (dup) throw badRequest(`Device ID ${b.device_pin} is already given to ${dup.name} (${dup.code})`);
+    }
+    if (!id) b.created_by = req.auth.id;
+    else b.updated_at = new Date();
+    const [r] = id ? await sql`update workers set ${sql(b)} where id = ${id} returning id, code, name, device_pin, site_id` : await sql`insert into workers ${sql(b)} returning id, code, name, device_pin, site_id`;
+    if (!old || old.device_pin !== r.device_pin || old.name !== r.name || old.site_id !== r.site_id) await afterPinChange(r.id, r.device_pin, r.name, r.site_id);
+    await logActivity(req.auth.id, id ? 'worker.update' : 'worker.create', `${r.code} ${r.name}`);
+    return r;
+  };
+  app.post('/api/workers', async (req) => save(req));
+  app.put('/api/workers/:id', async (req: FastifyRequest<{ Params: { id: string } }>) => save(req, req.params.id));
+
+  app.delete('/api/workers/:id', async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    requireAdmin(req);
+    const w = await loadWorker(req, req.params.id);
+    const [u] = await sql`select 1 from punches where worker_id = ${w.id} union all select 1 from payments where worker_id = ${w.id} union all select 1 from advances where worker_id = ${w.id} limit 1`;
+    if (u) throw badRequest('This worker has attendance or payments. Mark as "Left" instead of deleting.');
+    await sql`delete from workers where id = ${w.id}`;
+    return { message: 'Deleted' };
+  });
+
+  // Documents: Aadhaar front/back, election card, licence, extra photos.
+  app.post('/api/workers/:id/documents', async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    const w = await loadWorker(req, req.params.id);
+    const b = parse(z.object({ kind: z.enum(['aadhaar_front', 'aadhaar_back', 'election', 'license', 'photo', 'other']), label: s(), file: z.string().min(10) }), req.body);
+    const key = saveDataUrl(b.file);
+    if (['aadhaar_front', 'aadhaar_back', 'election', 'license'].includes(b.kind)) await sql`delete from worker_documents where worker_id = ${w.id} and kind = ${b.kind}`;
+    const [r] = await sql`insert into worker_documents (worker_id, kind, label, file_key) values (${w.id}, ${b.kind}, ${b.label ?? null}, ${key}) returning *`;
+    return r;
+  });
+  app.delete('/api/workers/:id/documents/:docId', async (req: FastifyRequest<{ Params: { id: string; docId: string } }>) => {
+    const w = await loadWorker(req, req.params.id);
+    await sql`delete from worker_documents where id = ${req.params.docId} and worker_id = ${w.id}`;
+    return { message: 'Deleted' };
+  });
+
+  // Face registration for mobile attendance: descriptor computed in the browser (face-api), photo kept as proof.
+  app.put('/api/workers/:id/face', async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    const w = await loadWorker(req, req.params.id);
+    const b = parse(z.object({ descriptor: z.array(z.number()).length(128).nullable(), photo: z.string().optional() }), req.body);
+    const photo = b.photo ? saveDataUrl(b.photo) : null;
+    await sql`update workers set face_descriptor = ${b.descriptor ? sql.json(b.descriptor) : null}, photo_file = coalesce(${photo}, photo_file), updated_at = now() where id = ${w.id}`;
+    return { message: b.descriptor ? 'Face registered' : 'Face removed' };
+  });
+
+  // Police verification status in bulk.
+  app.post('/api/workers/police-status', async (req) => {
+    const b = parse(z.object({ ids: z.array(z.string().uuid()).min(1), police_status: z.enum(['pending', 'submitted', 'approved', 'rejected']), date: d() }), req.body);
+    const r = await sql`update workers set police_status = ${b.police_status}, police_submitted_on = coalesce(${b.date || null}, police_submitted_on)
+      where id in ${sql(b.ids)} ${inList('site_id', req.auth.sites)} returning id`;
+    return { message: `${r.length} updated` };
+  });
+}

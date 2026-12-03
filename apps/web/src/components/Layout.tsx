@@ -1,0 +1,184 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Building2, CalendarCheck, ChevronDown, Cpu, FileText, HardHat, Home, IndianRupee, KeyRound, LayoutGrid, LogOut, Menu, ScanFace, Settings2, Shield, UserCog, Users, Wallet, X } from 'lucide-react';
+import { ROLE_NAMES } from '@afb/shared';
+import { useAuth, useSite } from '@/lib/store';
+import { queryClient } from '@/lib/api';
+import { cx } from './ui';
+
+type Item = { to: string; label: string; icon: ReactNode; end?: boolean; admin?: boolean; write?: boolean };
+const NAV: { section: string; items: Item[] }[] = [
+  {
+    section: 'Daily',
+    items: [
+      { to: '/', label: 'Dashboard', icon: <Home className="h-4 w-4" />, end: true },
+      { to: '/punch', label: 'Face attendance', icon: <ScanFace className="h-4 w-4" />, write: true },
+      { to: '/attendance', label: 'Attendance', icon: <CalendarCheck className="h-4 w-4" /> },
+      { to: '/workers', label: 'Workers', icon: <HardHat className="h-4 w-4" /> },
+      { to: '/police', label: 'Police verification', icon: <Shield className="h-4 w-4" /> },
+    ],
+  },
+  {
+    section: 'Money',
+    items: [
+      { to: '/payouts', label: 'Payouts', icon: <IndianRupee className="h-4 w-4" />, admin: true },
+      { to: '/ledger', label: 'Advances / Bills / Paid', icon: <Wallet className="h-4 w-4" />, admin: true },
+    ],
+  },
+  {
+    section: 'Masters',
+    items: [
+      { to: '/agencies', label: 'Agencies', icon: <Users className="h-4 w-4" /> },
+      { to: '/sites', label: 'Sites', icon: <Building2 className="h-4 w-4" /> },
+      { to: '/masters', label: 'Company / Client / Work', icon: <LayoutGrid className="h-4 w-4" /> },
+    ],
+  },
+  {
+    section: 'Admin',
+    items: [
+      { to: '/devices', label: 'Devices (eSSL)', icon: <Cpu className="h-4 w-4" />, admin: true },
+      { to: '/users', label: 'Users', icon: <UserCog className="h-4 w-4" />, admin: true },
+      { to: '/settings', label: 'Settings', icon: <Settings2 className="h-4 w-4" />, admin: true },
+    ],
+  },
+];
+const TITLES: [RegExp, string][] = [
+  [/^\/$/, 'Dashboard'], [/^\/punch/, 'Face attendance'], [/^\/attendance/, 'Attendance'], [/^\/workers\/new/, 'New worker'], [/^\/workers\/[^/]+\/edit/, 'Edit worker'],
+  [/^\/workers\/./, 'Worker'], [/^\/workers/, 'Workers'], [/^\/police/, 'Police verification'], [/^\/payouts\/statement/, 'Statement'], [/^\/payouts/, 'Payouts'], [/^\/ledger/, 'Advances / Bills / Paid'],
+  [/^\/agencies/, 'Agencies'], [/^\/sites/, 'Sites'], [/^\/masters/, 'Masters'], [/^\/devices/, 'Devices'], [/^\/users/, 'Users'], [/^\/settings/, 'Settings'], [/^\/account/, 'Account'],
+];
+
+function useNav() {
+  const role = useAuth((s) => s.session?.user.role);
+  return NAV.map((g) => ({ ...g, items: g.items.filter((i) => (!i.admin || role === 'admin') && (!i.write || role !== 'viewer')) })).filter((g) => g.items.length);
+}
+
+function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+  const org = useAuth((s) => s.session?.org);
+  return (
+    <div className="flex h-full flex-col bg-slate-200 text-slate-700">
+      <div className="flex items-center gap-2.5 px-4 pb-3 pt-4">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand-600 text-white"><HardHat className="h-5 w-5" /></span>
+        <div className="min-w-0">
+          <div className="truncate text-[15px] font-bold text-slate-900">AvFast Labour</div>
+          <div className="truncate text-[11px] text-slate-600">{org?.name ?? ''}</div>
+        </div>
+      </div>
+      <nav className="flex-1 overflow-y-auto px-3 pb-6">
+        {useNav().map(({ section, items }) => (
+          <div key={section}>
+            <div className="mx-3 mb-1 mt-4 text-[11px] font-semibold text-slate-500">{section}</div>
+            {items.map((i) => (
+              <NavLink key={i.to} to={i.to} end={i.end} onClick={onNavigate} className={({ isActive }) => cx('relative my-0.5 flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors', isActive ? 'bg-white font-semibold text-brand-700 shadow-fluent before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[3px] before:rounded-full before:bg-brand-600' : 'hover:bg-white/60 hover:text-slate-900')}>
+                {i.icon}
+                {i.label}
+              </NavLink>
+            ))}
+          </div>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+/** Site filter for every screen: all my sites, or one. */
+export function SitePicker() {
+  const sites = useAuth((s) => s.session?.sites ?? []);
+  const { siteId, setSite } = useSite();
+  useEffect(() => {
+    if (siteId && sites.length && !sites.some((s) => s.id === siteId)) setSite('');
+  }, [siteId, sites, setSite]);
+  return (
+    <select className="input !w-auto max-w-[150px] !py-1 text-sm sm:max-w-[220px]" value={siteId} onChange={(e) => { setSite(e.target.value); queryClient.invalidateQueries(); }}>
+      <option value="">{sites.length === 1 ? sites[0].name : 'All sites'}</option>
+      {sites.length > 1 && sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+    </select>
+  );
+}
+
+function UserMenu() {
+  const session = useAuth((s) => s.session);
+  const logout = useAuth((s) => s.logout);
+  const nav = useNavigate();
+  const [open, setOpen] = useState(false);
+  if (!session) return null;
+  return (
+    <div className="relative">
+      <button className="flex items-center gap-1 rounded px-1.5 py-1 text-sm text-slate-700 hover:bg-white" onClick={() => setOpen(!open)}>
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-100 text-xs font-bold text-brand-700">{(session.user.name || session.user.username).slice(0, 2).toUpperCase()}</span>
+        <ChevronDown className="h-4 w-4" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 z-40 mt-1 w-56 rounded-lg bg-white py-1 shadow-fluent28">
+            <div className="border-b border-line px-3 py-2 text-xs text-slate-500">
+              <b className="text-slate-700">{session.user.name}</b> ({session.user.username})<div>{ROLE_NAMES[session.user.role]}</div>
+            </div>
+            <button className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => { setOpen(false); nav('/account'); }}><KeyRound className="h-4 w-4" /> Change password</button>
+            <button className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50" onClick={() => { logout(); queryClient.clear(); nav('/login'); }}><LogOut className="h-4 w-4" /> Sign out</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function AppLayout() {
+  const [drawer, setDrawer] = useState(false);
+  const loc = useLocation();
+  const role = useAuth((s) => s.session?.user.role);
+  useEffect(() => setDrawer(false), [loc.pathname]);
+  const title = TITLES.find(([re]) => re.test(loc.pathname))?.[1] ?? '';
+  const item = (to: string, label: string, icon: ReactNode, end?: boolean) => (
+    <NavLink to={to} end={end} className={({ isActive }) => cx('flex flex-1 flex-col items-center gap-0.5 py-2 text-[10.5px] font-medium', isActive ? 'text-brand-700' : 'text-slate-500')}>
+      {icon}
+      {label}
+    </NavLink>
+  );
+  return (
+    <div className="min-h-screen">
+      <aside className="fixed inset-y-0 left-0 z-20 hidden w-60 lg:block print:hidden"><Sidebar /></aside>
+      {drawer && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div className="absolute inset-0 bg-slate-900/50" onClick={() => setDrawer(false)} />
+          <div className="absolute inset-y-0 left-0 w-72 max-w-[85%] shadow-xl">
+            <button className="absolute right-2 top-4 z-10 rounded p-1.5 text-slate-500 hover:bg-white" onClick={() => setDrawer(false)}><X className="h-5 w-5" /></button>
+            <Sidebar onNavigate={() => setDrawer(false)} />
+          </div>
+        </div>
+      )}
+      <div className="min-h-screen bg-slate-200 lg:pl-60 print:bg-white print:pl-0">
+        <header className="sticky top-0 z-10 flex h-12 items-center justify-between gap-2 bg-slate-200 px-3 sm:px-5 print:hidden">
+          <div className="flex min-w-0 items-center gap-1">
+            <button className="rounded p-2 text-slate-700 hover:bg-white lg:hidden" onClick={() => setDrawer(true)} aria-label="Menu"><Menu className="h-5 w-5" /></button>
+            <div className="truncate text-base font-bold text-slate-900">{title}</div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <SitePicker />
+            <UserMenu />
+          </div>
+        </header>
+        <div className="min-h-[calc(100vh-3rem)] bg-canvas lg:rounded-tl-xl print:bg-white">
+          <main className="mx-auto max-w-7xl px-3 pb-28 pt-4 sm:px-5 lg:pb-10 print:max-w-none print:p-0">
+            <Outlet />
+          </main>
+        </div>
+      </div>
+      {!/^\/punch/.test(loc.pathname) && (
+        <nav className="safe-bottom fixed inset-x-0 bottom-0 z-20 flex items-end border-t border-slate-300 bg-slate-100 lg:hidden print:hidden">
+          {item('/', 'Home', <Home className="h-5 w-5" />, true)}
+          {item('/attendance', 'Attendance', <CalendarCheck className="h-5 w-5" />)}
+          {role !== 'viewer' ? (
+            <NavLink to="/punch" className="-mt-5 flex flex-1 flex-col items-center gap-0.5 pb-2 text-[10.5px] font-semibold text-brand-700">
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-600 text-white shadow-fluent8 ring-4 ring-slate-100"><ScanFace className="h-6 w-6" /></span>
+              Punch
+            </NavLink>
+          ) : item('/police', 'Police', <FileText className="h-5 w-5" />)}
+          {item('/workers', 'Workers', <HardHat className="h-5 w-5" />)}
+          <button className="flex flex-1 flex-col items-center gap-0.5 py-2 text-[10.5px] font-medium text-slate-500" onClick={() => setDrawer(true)}><Menu className="h-5 w-5" />More</button>
+        </nav>
+      )}
+    </div>
+  );
+}

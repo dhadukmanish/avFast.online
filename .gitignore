@@ -1,0 +1,14 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+!.env.production.example
+uploads
+*.log
+.DS_Store
+setup-log.txt
+step2-log.txt
+commit-msg.txt
+avfast-online-setup-log.txt
+deploy-log.txt
