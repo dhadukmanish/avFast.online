@@ -13,7 +13,7 @@ const EMPTY = {
   name: '', father_name: '', gender: 'male', dob: '', mobile: '', photo_file: null as string | null, surat_address: '',
   site_id: '', agency_id: '', work_type_id: '', work_division: '', employment_type: 'contract', device_pin: '', joined_on: '',
   pay_to: 'agency', rate_type: 'hour', rate: '', pay_scale: '',
-  aadhaar_no: '', driving_license_no: '', election_card_no: '',
+  aadhaar_no: '', pan_no: '', driving_license_no: '', election_card_no: '',
   native_address: '', native_village: '', native_district: '', native_state: '', native_police_station: '', native_police_phone: '',
   sarpanch_name: '', sarpanch_mobile: '', relative1_name: '', relative1_mobile: '', relative2_name: '', relative2_mobile: '',
   landlord_name: '', landlord_mobile: '', acquaintance1_name: '', acquaintance1_mobile: '', acquaintance2_name: '', acquaintance2_mobile: '',
@@ -23,6 +23,7 @@ type Form = typeof EMPTY;
 const DOCS = [
   { kind: 'aadhaar_front', label: 'Aadhaar — front' },
   { kind: 'aadhaar_back', label: 'Aadhaar — back' },
+  { kind: 'pan', label: 'PAN card' },
   { kind: 'election', label: 'Election card' },
   { kind: 'license', label: 'Driving licence' },
 ] as const;
@@ -156,11 +157,12 @@ export default function WorkerForm() {
         <Field label="Pay scale (printed on police form)" className="sm:col-span-2" hint={f.rate ? `e.g. ₹${f.rate} per ${f.rate_type}` : undefined}><input className="input" value={f.pay_scale} onChange={set('pay_scale')} placeholder={f.rate ? `₹${f.rate} per ${f.rate_type}` : ''} /></Field>
       </Section>
 
-      <Section title="4. Identity proof" sub="Aadhaar (front + back), election card, licence">
+      <Section title="4. Identity proof" sub="Aadhaar (front + back), PAN, election card, licence">
         {inp('aadhaar_no', 'Aadhaar number', { inputMode: 'numeric', maxLength: 14 })}
+        {inp('pan_no', 'PAN number', { maxLength: 10, style: { textTransform: 'uppercase' } })}
         {inp('election_card_no', 'Election card number')}
         {inp('driving_license_no', 'Driving licence number')}
-        <div className="grid grid-cols-2 gap-3 sm:col-span-2 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:col-span-2 md:grid-cols-5">
           {DOCS.map((d) => <ImagePick key={d.kind} label={d.label} pdf value={docs[d.kind]} onChange={(v) => setDocs((p) => ({ ...p, [d.kind]: v }))} />)}
         </div>
         <p className="text-xs text-slate-500 sm:col-span-2">More photos / documents can be added on the worker page after saving.</p>

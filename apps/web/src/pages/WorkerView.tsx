@@ -9,7 +9,7 @@ import { FaceRegister } from '@/components/FaceRegister';
 import { ImagePick } from '@/components/Upload';
 import { Badge, Confirm, Loading, Modal, PageHeader, Stat } from '@/components/ui';
 
-const KIND: Record<string, string> = { aadhaar_front: 'Aadhaar front', aadhaar_back: 'Aadhaar back', election: 'Election card', license: 'Driving licence', photo: 'Photo', other: 'Document' };
+const KIND: Record<string, string> = { aadhaar_front: 'Aadhaar front', aadhaar_back: 'Aadhaar back', pan: 'PAN card', police_stamp: 'Police stamped form', election: 'Election card', license: 'Driving licence', photo: 'Photo', other: 'Document' };
 
 export default function WorkerView() {
   const { id } = useParams();
@@ -65,6 +65,7 @@ export default function WorkerView() {
         <div className="card p-4">
           <div className="mb-2 font-semibold">Identity & contacts</div>
           {row('Aadhaar', w.aadhaar_no)}
+          {row('PAN', w.pan_no)}
           {row('Election card', w.election_card_no)}
           {row('Driving licence', w.driving_license_no)}
           {row('Surat address', w.surat_address)}

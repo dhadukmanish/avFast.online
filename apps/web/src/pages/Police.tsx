@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Printer } from 'lucide-react';
+import { Camera, Printer } from 'lucide-react';
 import { todayIST } from '@afb/shared';
 import { useCan, useSiteId, useWorkers } from '@/lib/hooks';
 import { useSave } from '@/lib/api';
+import { fileToDataUrl } from '@/lib/files';
+import { toast } from '@/lib/store';
 import { Badge, Empty, Loading, PageHeader, Tabs } from '@/components/ui';
 
 /** Police verification: who is pending, bulk print forms, mark submitted / approved. */
@@ -22,10 +24,11 @@ export default function Police() {
     <div>
       <PageHeader title="Police verification" subtitle="Select workers → print forms → mark submitted" />
       <Tabs value={status} onChange={(v) => { setStatus(v); setSel([]); }} tabs={[{ value: 'pending', label: 'Pending' }, { value: 'submitted', label: 'Submitted' }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Rejected' }]} />
+      <p className="mb-3 text-xs text-slate-600">Police stamp lagne ke baad: worker ke aage <Camera className="inline h-3.5 w-3.5" /> dabao aur stamp wale form ki photo lo — worker apne aap Approved ho jayega.</p>
       {sel.length > 0 && (
         <div className="sticky top-12 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-brand-50 p-2 ring-1 ring-brand-200">
           <span className="text-sm font-semibold">{sel.length} selected</span>
-          <button className="btn-primary btn-sm" onClick={() => nav(`/police/print?ids=${sel.join(',')}&photo=1`)}><Printer className="h-3.5 w-3.5" /> Print forms</button>
+          <button className="btn-primary btn-sm" onClick={() => nav(`/police/print?ids=${sel.join(',')}&photo=1&docs=1`)}><Printer className="h-3.5 w-3.5" /> Forms + Aadhaar/PAN → PDF / Print</button>
           {can('write') && status !== 'submitted' && <button className="btn-secondary btn-sm" onClick={() => mark('submitted')}>Mark submitted</button>}
           {can('write') && status !== 'approved' && <button className="btn-secondary btn-sm" onClick={() => mark('approved')}>Mark approved</button>}
           {can('write') && status !== 'rejected' && <button className="btn-secondary btn-sm" onClick={() => mark('rejected')}>Mark rejected</button>}
@@ -42,7 +45,23 @@ export default function Police() {
                 <div className="truncate text-xs text-slate-500">{[w.agency_name ?? 'Direct', w.site_name].filter(Boolean).join(' · ')}</div>
               </div>
               <Badge>{w.police_status}</Badge>
-              <Link to={`/workers/${w.id}/police-form?photo=1`} className="btn-ghost btn-sm" onClick={(e) => e.stopPropagation()}><Printer className="h-4 w-4" /></Link>
+              <Link to={`/workers/${w.id}/police-form?photo=1&docs=1`} className="btn-ghost btn-sm" onClick={(e) => e.stopPropagation()} aria-label="Form"><Printer className="h-4 w-4" /></Link>
+              {can('write') && (
+                <span className="btn-ghost btn-sm relative cursor-pointer" title="Upload police-stamped form">
+                  <Camera className="h-4 w-4" />
+                  <input type="file" accept="image/*,application/pdf" capture="environment" className="absolute inset-0 cursor-pointer opacity-0" onClick={(e) => e.stopPropagation()}
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!f) return;
+                      try {
+                        await save.mutateAsync({ method: 'post', url: `/api/workers/${w.id}/documents`, body: { kind: 'police_stamp', label: 'Police stamped form', file: await fileToDataUrl(f) } });
+                      } catch {
+                        /* useSave shows the error */
+                      }
+                    }} />
+                </span>
+              )}
             </label>
           ))}
         </div>

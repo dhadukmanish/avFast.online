@@ -20,7 +20,7 @@ export const workerSchema = z.object({
   surat_address: s(), native_address: s(), native_village: s(), native_district: s(), native_state: s(), native_police_station: s(), native_police_phone: s(),
   sarpanch_name: s(), sarpanch_mobile: s(), relative1_name: s(), relative1_mobile: s(), relative2_name: s(), relative2_mobile: s(),
   landlord_name: s(), landlord_mobile: s(), acquaintance1_name: s(), acquaintance1_mobile: s(), acquaintance2_name: s(), acquaintance2_mobile: s(),
-  aadhaar_no: z.string().regex(/^[\d ]{0,14}$/, 'Aadhaar: 12 digits').optional().nullable(), driving_license_no: s(), election_card_no: s(),
+  aadhaar_no: z.string().regex(/^[\d ]{0,14}$/, 'Aadhaar: 12 digits').optional().nullable(), pan_no: s(), driving_license_no: s(), election_card_no: s(),
   bank_name: s(), account_no: s(), ifsc_code: s(), upi_id: s(), joined_on: d(), left_on: d(), status: z.enum(['active', 'left']).optional(),
   police_status: z.enum(['pending', 'submitted', 'approved', 'rejected']).optional(), police_submitted_on: d(), notes: s(),
 });
@@ -100,10 +100,12 @@ export default async function workerRoutes(app: FastifyInstance) {
   // Documents: Aadhaar front/back, election card, licence, extra photos.
   app.post('/api/workers/:id/documents', async (req: FastifyRequest<{ Params: { id: string } }>) => {
     const w = await loadWorker(req, req.params.id);
-    const b = parse(z.object({ kind: z.enum(['aadhaar_front', 'aadhaar_back', 'election', 'license', 'photo', 'other']), label: s(), file: z.string().min(10) }), req.body);
+    const b = parse(z.object({ kind: z.enum(['aadhaar_front', 'aadhaar_back', 'pan', 'election', 'license', 'police_stamp', 'photo', 'other']), label: s(), file: z.string().min(10) }), req.body);
     const key = saveDataUrl(b.file);
-    if (['aadhaar_front', 'aadhaar_back', 'election', 'license'].includes(b.kind)) await sql`delete from worker_documents where worker_id = ${w.id} and kind = ${b.kind}`;
+    if (['aadhaar_front', 'aadhaar_back', 'pan', 'election', 'license'].includes(b.kind)) await sql`delete from worker_documents where worker_id = ${w.id} and kind = ${b.kind}`;
     const [r] = await sql`insert into worker_documents (worker_id, kind, label, file_key) values (${w.id}, ${b.kind}, ${b.label ?? null}, ${key}) returning *`;
+    // The police stamp on the form is the confirmation: its photo marks the worker verified.
+    if (b.kind === 'police_stamp') await sql`update workers set police_status = 'approved', police_submitted_on = coalesce(police_submitted_on, ${new Date(Date.now() + 19800000).toISOString().slice(0, 10)}) where id = ${w.id}`;
     return r;
   });
   app.delete('/api/workers/:id/documents/:docId', async (req: FastifyRequest<{ Params: { id: string; docId: string } }>) => {

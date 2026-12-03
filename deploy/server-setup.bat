@@ -12,7 +12,7 @@ echo  If it asks "Are you sure... (yes/no)" type: yes
 echo  If it asks a password, type the VPS root password and Enter.
 echo  Takes 5-10 minutes the first time. Do not close this window.
 echo ============================================================
-ssh %KEY% -o StrictHostKeyChecking=accept-new root@89.116.122.175 "curl -fsSL https://raw.githubusercontent.com/dhadukmanish/avFast.online/main/deploy/first-setup.sh | bash && bash /opt/avfast-online/deploy/import-ac.sh" > avfast-online-setup-log.txt 2>&1
+ssh %KEY% -o StrictHostKeyChecking=accept-new root@89.116.122.175 "curl -fsSL https://raw.githubusercontent.com/dhadukmanish/avFast.online/main/deploy/first-setup.sh | bash && bash /opt/avfast-online/deploy/import-ac.sh; grep SEED_ADMIN /opt/avfast-online/.env" > avfast-online-setup-log.txt 2>&1
 echo ===== exit %errorlevel% >> avfast-online-setup-log.txt
-type avfast-online-setup-log.txt | findstr /C:"Admin login" /C:"HTTP" /C:"!!" /C:"Done" /C:"exit"
+type avfast-online-setup-log.txt | findstr /C:"Admin login" /C:"SEED_ADMIN" /C:"HTTP" /C:"!!" /C:"Done" /C:"exit"
 pause

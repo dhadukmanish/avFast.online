@@ -1,12 +1,14 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueries } from '@tanstack/react-query';
-import { ArrowLeft, Printer } from 'lucide-react';
-import { fmtDate } from '@afb/shared';
-import { api } from '@/lib/api';
+import { ArrowLeft, Download, Printer, Share2 } from 'lucide-react';
+import { fmtDate, todayIST } from '@afb/shared';
+import { api, errText, useSave } from '@/lib/api';
+import { pagesToPdf, shareOrDownload } from '@/lib/pdf';
+import { toast } from '@/lib/store';
 import { fileUrl } from '@/lib/hooks';
 import { useAuth } from '@/lib/store';
-import { Loading, Switch } from '@/components/ui';
+import { Loading, Spinner, Switch } from '@/components/ui';
 
 /** Gujarati + English labels exactly as on the printed "Police verification revised form". */
 const ROWS1: [string, string, string][] = [
@@ -31,16 +33,17 @@ const ROWS2: [string, string, string][] = [
   ['G.', 'પાસપોર્ટ સાઇઝના બે ફોટા એક ફોર્મ ઉપર', 'Two Passport size photos on one form'],
 ];
 
+const DOC_NAME: Record<string, string> = { aadhaar_front: 'Aadhaar front', aadhaar_back: 'Aadhaar back', pan: 'PAN card', election: 'Election card', license: 'Driving licence' };
 const j = (...p: (string | null | undefined)[]) => p.filter((x) => x && String(x).trim()).join(', ');
 const pm = (n?: string | null, m?: string | null) => (n || m ? `${n ?? ''}${m ? ` — ${m}` : ''}` : '');
 const aadhaar = (a?: string | null) => (a ? a.replace(/(\d{4})(?=\d)/g, '$1 ') : '');
 
-function values(w: any): ReactNode[][] {
+function values(w: any, orgName?: string): ReactNode[][] {
   const site = w.site ?? {};
   const ag = w.agency;
   const p1: ReactNode[] = [
     <>{w.name}{w.father_name ? ` (S/o ${w.father_name})` : ''}<br />{w.surat_address}<br />{w.mobile && <>Mo. {w.mobile}</>}</>,
-    <><b>{site.company_name}</b><br />Site: {j(site.name, site.address, site.city)}<br />{site.contact_person && <>Contact: {pm(site.contact_person, site.contact_mobile)}</>}</>,
+    <><b>{site.company_name || orgName}</b><br />Site: {j(site.name, site.address, site.city)}<br />{site.contact_person && <>Contact: {pm(site.contact_person, site.contact_mobile)}</>}</>,
     j(w.work_type, w.work_division),
     w.employment_type === 'permanent' ? 'કાયમી / Permanent' : 'કૉન્ટ્રાક્ટ આધરીત / Contract based',
     w.pay_scale || (Number(w.rate) ? `₹${Number(w.rate)} per ${w.rate_type === 'day' ? 'day' : 'hour'}` : ''),
@@ -92,10 +95,33 @@ export default function PoliceForm() {
   const docs = sp.get('docs') === '1';
   const qs = useQueries({ queries: ids.map((x) => ({ queryKey: ['worker', x], queryFn: () => api.get<any>(`/api/workers/${x}`) })) });
   const toggle = (k: string, v: boolean) => { sp.set(k, v ? '1' : '0'); setSp(sp, { replace: true }); };
+  const root = useRef<HTMLDivElement>(null);
+  const [making, setMaking] = useState('');
+  const mark = useSave({ invalidate: ['workers', 'worker'], success: 'Marked as submitted to police' });
+  const makePdf = async (share: boolean) => {
+    const el = root.current;
+    if (!el) return;
+    setMaking('Loading…');
+    el.classList.add('pf-capture');
+    try {
+      const pages = [...el.querySelectorAll<HTMLElement>('.pf-page')];
+      const blob = await pagesToPdf(pages, (d, t) => setMaking(`Page ${d} / ${t}`));
+      const list = qs.map((q) => q.data).filter(Boolean) as any[];
+      const site = (list[0]?.site?.name ?? 'site').replace(/[^\w]+/g, '-');
+      const name = list.length === 1 ? `Police-form-${list[0].code}-${list[0].name.replace(/[^\w]+/g, '-')}.pdf` : `Police-forms-${site}-${todayIST()}-${list.length}-workers.pdf`;
+      const how = await shareOrDownload(blob, name, share);
+      toast.success(how === 'shared' ? 'PDF ready to send' : `PDF downloaded (${(blob.size / 1048576).toFixed(1)} MB)`);
+    } catch (e) {
+      toast.error(`Could not make PDF: ${errText(e)}`);
+    } finally {
+      el.classList.remove('pf-capture');
+      setMaking('');
+    }
+  };
   if (qs.some((q) => q.isLoading)) return <Loading />;
   const workers = qs.map((q) => q.data).filter(Boolean);
   return (
-    <div className="pf-root">
+    <div className="pf-root" ref={root}>
       <style>{`
         .pf-root { background:#e5e5e5; min-height:100vh; padding-bottom:40px; }
         .pf-page { box-sizing:border-box; width:210mm; min-height:297mm; margin:12px auto; background:#fff; padding:14mm 14mm 12mm; box-shadow:0 2px 8px rgba(0,0,0,.15); font-family:'Noto Sans Gujarati','Segoe UI',sans-serif; color:#000; font-size:12.5px; position:relative; }
@@ -111,8 +137,9 @@ export default function PoliceForm() {
         .pf-photo img { width:100%; height:100%; object-fit:cover; }
         .pf-top { position:absolute; right:14mm; top:10mm; }
         .pf-title-top { margin-top:30mm; }
-        .pf-doc { width:100%; max-height:120mm; object-fit:contain; border:1px solid #ccc; margin-bottom:6mm; }
-        @media (max-width: 820px) { .pf-page { width:100%; min-height:0; padding:12px; margin:8px 0; } .pf-l { width:45%; } .pf-top { position:static; display:flex; justify-content:flex-end; } .pf-title-top { margin-top:4mm; } }
+        .pf-doc { display:block; width:100%; max-height:122mm; object-fit:contain; border:1px solid #ccc; margin:0 auto 6mm; }
+        .pf-capture .pf-page { width:210mm; height:297mm; min-height:0; overflow:hidden; margin:0 0 4px; box-shadow:none; }
+        @media (max-width: 820px) { .pf-root:not(.pf-capture) .pf-page { width:100%; min-height:0; padding:12px; margin:8px 0; } .pf-root:not(.pf-capture) .pf-l { width:45%; } .pf-root:not(.pf-capture) .pf-top { position:static; display:flex; justify-content:flex-end; } .pf-root:not(.pf-capture) .pf-title-top { margin-top:4mm; } }
         @media print {
           @page { size:A4; margin:0; }
           .pf-root { background:#fff; padding:0; }
@@ -124,13 +151,23 @@ export default function PoliceForm() {
       <div className="pf-bar sticky top-0 z-10 flex flex-wrap items-center gap-3 bg-white px-3 py-2 shadow print:hidden">
         <button className="btn-ghost" onClick={() => nav(-1)}><ArrowLeft className="h-4 w-4" /> Back</button>
         <Switch checked={photo} onChange={(v) => toggle('photo', v)} label="With photo" />
-        <Switch checked={docs} onChange={(v) => toggle('docs', v)} label="Attach Aadhaar / ID copies" />
+        <Switch checked={docs} onChange={(v) => toggle('docs', v)} label="Attach Aadhaar / PAN copies" />
         <span className="text-xs text-slate-500">{workers.length} form(s)</span>
-        <button className="btn-primary ml-auto" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print / Save PDF</button>
+        <div className="ml-auto flex flex-wrap gap-2">
+          {making ? <span className="flex items-center gap-2 text-sm"><Spinner /> Making PDF… {making}</span> : <>
+            <button className="btn-primary" onClick={() => makePdf(true)}><Share2 className="h-4 w-4" /> WhatsApp / Share PDF</button>
+            <button className="btn-secondary" onClick={() => makePdf(false)}><Download className="h-4 w-4" /> Download PDF</button>
+            <button className="btn-secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</button>
+            {workers.some((w: any) => w.police_status === 'pending') && <button className="btn-ghost" onClick={() => mark.mutate({ method: 'post', url: '/api/workers/police-status', body: { ids: workers.filter((w: any) => w.police_status === 'pending').map((w: any) => w.id), police_status: 'submitted', date: todayIST() } })}>Mark submitted</button>}
+          </>}
+        </div>
       </div>
       {workers.map((w: any) => {
-        const [v1, v2] = values(w);
-        const idDocs = (w.documents ?? []).filter((d: any) => ['aadhaar_front', 'aadhaar_back', 'election', 'license'].includes(d.kind) && !d.file_key.endsWith('.pdf'));
+        const [v1, v2] = values(w, org?.name);
+        const ORDER = ['aadhaar_front', 'aadhaar_back', 'pan', 'election', 'license'];
+        const idDocs = (w.documents ?? []).filter((d: any) => ORDER.includes(d.kind) && !d.file_key.endsWith('.pdf')).sort((a: any, b: any) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+        const docPages: any[][] = [];
+        for (let i = 0; i < idDocs.length; i += 2) docPages.push(idDocs.slice(i, i + 2));
         return (
           <Fragment key={w.id}>
             <section className="pf-page">
@@ -148,12 +185,12 @@ export default function PoliceForm() {
               </div>
               <div style={{ marginTop: '8mm', fontSize: 11, color: '#444' }}>Worker code {w.code}{w.joined_on ? ` · joined ${fmtDate(w.joined_on)}` : ''}</div>
             </section>
-            {docs && idDocs.length > 0 && (
-              <section className="pf-page">
-                <div className="mb-3 font-semibold">{w.name} — identity proof copies</div>
-                {idDocs.map((d: any) => <img key={d.id} className="pf-doc" src={fileUrl(d.file_key)} alt={d.kind} />)}
+            {docs && docPages.map((pair, i) => (
+              <section key={i} className="pf-page">
+                <div className="mb-3 font-semibold">{w.name} ({w.code}) — {pair.map((d: any) => DOC_NAME[d.kind]).join(' + ')}</div>
+                {pair.map((d: any) => <img key={d.id} className="pf-doc" src={fileUrl(d.file_key)} alt={d.kind} />)}
               </section>
-            )}
+            ))}
           </Fragment>
         );
       })}
