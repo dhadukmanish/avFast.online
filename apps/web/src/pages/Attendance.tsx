@@ -8,7 +8,8 @@ import { fileUrl, useAgencies, useCan, useIsAdmin, useSiteId, useWorkers } from 
 import { downloadCsv } from '@/lib/files';
 import { DateInput } from '@/components/DateInput';
 import { RangePicker, useRange } from '@/components/RangePicker';
-import { Badge, Empty, Field, Loading, Modal, SearchBox, Tabs, cx } from '@/components/ui';
+import { Empty, Loading, Modal, SearchBox, Tabs, cx, Badge } from '@/components/ui';
+import { Avatar, Timesheet } from '@/components/Timesheet';
 
 type Tab = 'daily' | 'register' | 'log' | 'unlinked';
 
@@ -37,7 +38,7 @@ function AgencySelect({ value, onChange }: { value: string; onChange: (v: string
 }
 
 /** Fix a day: set hours by hand, or add a missed punch. */
-function FixDay({ open, onClose, worker, date }: { open: boolean; onClose: () => void; worker: { id: string; name: string; site_id: string | null } | null; date: string }) {
+export function FixDay({ open, onClose, worker, date }: { open: boolean; onClose: () => void; worker: { id: string; name: string; site_id: string | null } | null; date: string }) {
   const [hours, setHours] = useState('');
   const [note, setNote] = useState('');
   const [time, setTime] = useState('');
@@ -87,22 +88,29 @@ function Daily() {
       </div>
       <Tabs value={show} onChange={setShow} tabs={[{ value: 'present', label: `Present ${present}` }, { value: 'absent', label: `Absent ${(data?.length ?? 0) - present}` }, { value: 'missing', label: 'Missing OUT' }, { value: 'all', label: 'All' }]} />
       {isLoading ? <Loading /> : !rows.length ? <div className="card"><Empty title="Nobody here" /></div> : (
-        <div className="card divide-y divide-line">
-          {rows.map((r) => (
-            <div key={r.id} className="flex items-center gap-3 px-3 py-2.5">
-              <div className="min-w-0 flex-1">
-                <Link to={`/workers/${r.id}`} className="truncate text-sm font-semibold hover:text-brand-700">{r.name}</Link>
-                <div className="truncate text-xs text-slate-500">{[r.code, r.agency_name ?? 'Direct', r.work_type].filter(Boolean).join(' · ')}</div>
-              </div>
-              {r.day ? (
-                <div className="text-right text-sm">
-                  <div className="tabular-nums">{r.day.first ?? '—'} → {r.day.last ?? <span className="text-amber-700">?</span>}</div>
-                  <div className="text-xs font-semibold">{fmtHours(r.day.hours)}{r.day.overridden ? ' (fixed)' : ''}</div>
-                </div>
-              ) : <Badge>Absent</Badge>}
-              {can('write') && <button className="btn-ghost btn-sm" onClick={() => setFix(r)} aria-label="Fix"><Pencil className="h-4 w-4" /></button>}
-            </div>
-          ))}
+        <div className="overflow-x-auto rounded-xl border border-line bg-white">
+          <table className="w-full text-sm">
+            <thead><tr className="bg-slate-50 text-left text-xs text-slate-500">
+              <th className="px-3 py-2 font-medium">Worker</th><th className="px-3 py-2 font-medium">Agency</th><th className="px-3 py-2 font-medium">Status</th>
+              <th className="px-3 py-2 font-medium">IN</th><th className="px-3 py-2 font-medium">OUT</th><th className="px-3 py-2 text-right font-medium">Hours</th><th className="w-10" />
+            </tr></thead>
+            <tbody>
+              {rows.map((r) => {
+                const st = !r.day ? ['Absent', 'bg-slate-100 text-slate-600'] : r.day.missingOut ? ['OUT missing', 'bg-amber-100 text-amber-800'] : ['Present', 'bg-emerald-100 text-emerald-800'];
+                return (
+                  <tr key={r.id} className="border-t border-slate-100 hover:bg-slate-50">
+                    <td className="px-3 py-2"><div className="flex items-center gap-2"><Avatar name={r.name} file={r.photo_file} size={30} /><div className="min-w-0"><Link to={`/workers/${r.id}`} className="font-semibold hover:text-brand-700">{r.name}</Link><div className="text-xs text-slate-500">{[r.code, r.work_type].filter(Boolean).join(' · ')}</div></div></div></td>
+                    <td className="px-3 py-2 text-xs text-slate-600">{r.agency_name ?? 'Direct'}</td>
+                    <td className="px-3 py-2"><span className={cx('rounded-full px-2.5 py-0.5 text-[11px] font-semibold', st[1])}>{st[0]}{r.day?.overridden ? ' · fixed' : ''}</span></td>
+                    <td className="px-3 py-2 tabular-nums">{r.day?.first ?? '—'}</td>
+                    <td className="px-3 py-2 tabular-nums">{r.day?.last ?? '—'}</td>
+                    <td className="px-3 py-2 text-right font-bold tabular-nums">{r.day ? fmtHours(r.day.hours) : '—'}</td>
+                    <td className="px-1">{can('write') && <button className="btn-ghost btn-sm" onClick={() => setFix(r)} aria-label="Fix"><Pencil className="h-4 w-4" /></button>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
       <FixDay open={!!fix} onClose={() => setFix(null)} worker={fix} date={date} />
@@ -141,7 +149,7 @@ function Register() {
       <div className="flex flex-wrap items-center gap-2">
         <RangePicker r={r} />
         <AgencySelect value={agency} onChange={setAgency} />
-        <select className="input !w-auto" value={view} onChange={(e) => setView(e.target.value as 'summary' | 'grid')}><option value="summary">Summary</option><option value="grid">{long ? 'Month grid' : 'Day grid'}</option></select>
+        <select className="input !w-auto" value={view} onChange={(e) => setView(e.target.value as 'summary' | 'grid')}><option value="summary">Summary</option><option value="grid">{long ? 'Month grid' : 'Timesheet (IN / OUT)'}</option></select>
         <button className="btn-secondary" onClick={exportCsv}>Export Excel (CSV)</button>
         <button className="btn-secondary" onClick={() => window.print()}>Print</button>
       </div>
@@ -150,7 +158,9 @@ function Register() {
         <div className="card p-3"><div className="text-xs text-slate-500">Man-days / hours</div><div className="text-lg font-bold">{totals.days} / {fmtHours(totals.hours)}</div></div>
         {isAdmin && <div className="card p-3"><div className="text-xs text-slate-500">Amount</div><div className="text-lg font-bold">{money(totals.amount)}</div></div>}
       </div>
-      {isLoading ? <Loading /> : !rows.length ? <div className="card"><Empty title="No attendance in this period" /></div> : (
+      {isLoading ? <Loading /> : !rows.length ? <div className="card"><Empty title="No attendance in this period" /></div> : view === 'grid' && !long ? (
+        <Timesheet rows={rows} from={r.range.from} to={r.range.to} />
+      ) : (
         <div className="card overflow-x-auto">
           <table className="w-full text-sm">
             <thead><tr>

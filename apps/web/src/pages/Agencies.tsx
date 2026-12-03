@@ -6,15 +6,15 @@ import { useAgencies, useIsAdmin, useWorkTypes, type Agency } from '@/lib/hooks'
 import { ImagePick } from '@/components/Upload';
 import { Badge, Empty, Field, Loading, Modal, PageHeader, SearchBox, Spinner, Switch } from '@/components/ui';
 
-const BLANK = { name: '', contact_person: '', mobile: '', address: '', gst_no: '', pan_no: '', license_no: '', license_file: null as string | null, contract_type: 'attendance', bank_name: '', account_no: '', ifsc_code: '', is_active: true, work_type_ids: [] as number[] };
+export const AGENCY_BLANK = { name: '', contact_person: '', mobile: '', address: '', gst_no: '', pan_no: '', license_no: '', license_file: null as string | null, contract_type: 'attendance', bank_name: '', account_no: '', ifsc_code: '', is_active: true, work_type_ids: [] as number[] };
 
 export default function Agencies() {
   const { data, isLoading } = useAgencies();
   const isAdmin = useIsAdmin();
   const [q, setQ] = useState('');
-  const [edit, setEdit] = useState<(typeof BLANK & { id?: string }) | null>(null);
+  const [edit, setEdit] = useState<(typeof AGENCY_BLANK & { id?: string }) | null>(null);
   const list = (data ?? []).filter((a) => !q || a.name.toLowerCase().includes(q.toLowerCase()));
-  const open = (a?: Agency) => setEdit(a ? { ...BLANK, ...Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v ?? (k === 'license_file' ? null : '')])), work_type_ids: a.work_types.map((t) => t.id) } as any : { ...BLANK });
+  const open = (a?: Agency) => setEdit(a ? { ...AGENCY_BLANK, ...Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v ?? (k === 'license_file' ? null : '')])), work_type_ids: a.work_types.map((t) => t.id) } as any : { ...AGENCY_BLANK });
   return (
     <div>
       <PageHeader title="Agencies" subtitle="Labour contractors / recruitment agencies" actions={isAdmin && <button className="btn-primary" onClick={() => open()}><Plus className="h-4 w-4" /> Add agency</button>} />
@@ -38,11 +38,11 @@ export default function Agencies() {
   );
 }
 
-function AgencyForm({ value, onClose }: { value: typeof BLANK & { id?: string }; onClose: () => void }) {
+export function AgencyForm({ value, onClose }: { value: typeof AGENCY_BLANK & { id?: string }; onClose: () => void }) {
   const [f, setF] = useState(value);
   const types = useWorkTypes().data ?? [];
   const save = useSave({ invalidate: ['agencies'], success: 'Saved', onSuccess: onClose });
-  const set = (k: keyof typeof BLANK) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const set = (k: keyof typeof AGENCY_BLANK) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
   const { id, ...body } = f as any;
   for (const k of ['workers', 'work_types', 'created_at', 'ac_id']) delete body[k];
   return (

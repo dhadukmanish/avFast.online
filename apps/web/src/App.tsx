@@ -16,6 +16,7 @@ import Punch from '@/pages/Punch';
 import Payouts, { Statement } from '@/pages/Payouts';
 import Ledger from '@/pages/Ledger';
 import Agencies from '@/pages/Agencies';
+import Board from '@/pages/Board';
 import Sites from '@/pages/Sites';
 import Masters from '@/pages/Masters';
 import Devices from '@/pages/Devices';
@@ -47,6 +48,7 @@ export default function App() {
           <Route index element={<Dashboard />} />
           <Route path="punch" element={<Punch />} />
           <Route path="attendance" element={<Attendance />} />
+          <Route path="board" element={<Board />} />
           <Route path="workers" element={<Workers />} />
           <Route path="workers/new" element={<WorkerForm />} />
           <Route path="workers/:id/edit" element={<WorkerForm />} />

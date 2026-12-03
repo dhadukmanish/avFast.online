@@ -49,7 +49,7 @@ export default async function workerRoutes(app: FastifyInstance) {
       from workers w left join sites s on s.id = w.site_id left join agencies a on a.id = w.agency_id left join work_types t on t.id = w.work_type_id
       where true ${status !== 'all' ? sql`and w.status = ${status}` : sql``}
       ${inList('w.site_id', scope)}
-      ${agency_id ? sql`and w.agency_id = ${agency_id}` : sql``}
+      ${agency_id === 'none' ? sql`and w.agency_id is null` : agency_id ? sql`and w.agency_id = ${agency_id}` : sql``}
       ${police_status ? sql`and w.police_status = ${police_status}` : sql``}
       ${q?.trim() ? sql`and (w.name ilike ${like(q.trim())} or w.code ilike ${like(q.trim())} or w.mobile ilike ${like(q.trim())} or w.device_pin = ${q.trim()})` : sql``}
       order by w.name limit 1000`;
