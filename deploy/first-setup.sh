@@ -12,6 +12,7 @@ DOMAIN=avfast.online
 APP_DIR=/opt/avfast-online
 REPO=https://github.com/dhadukmanish/avFast.online.git
 PORT=8097
+SERVER_IP=89.116.122.175
 SITE=/etc/nginx/sites-available/$DOMAIN
 COMPOSE="docker compose -f docker-compose.prod.yml"
 
@@ -86,7 +87,7 @@ mkdir -p /var/www/certbot
 CERT=/etc/letsencrypt/live/$DOMAIN/fullchain.pem
 write_conf() {
   if [ -f "$CERT" ]; then
-    sed -e "s#__DOMAIN__#$DOMAIN#g" -e "s#__PORT__#$PORT#g" deploy/nginx-https.conf > "$SITE"
+    sed -e "s#__DOMAIN__#$DOMAIN#g" -e "s#__PORT__#$PORT#g" -e "s#__SERVER_IP__#$SERVER_IP#g" deploy/nginx-https.conf > "$SITE"
     [ -f /etc/letsencrypt/options-ssl-nginx.conf ] || sed -i '/options-ssl-nginx.conf/d' "$SITE"
     [ -f /etc/letsencrypt/ssl-dhparams.pem ] || sed -i '/ssl-dhparams.pem/d' "$SITE"
   else

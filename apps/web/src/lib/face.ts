@@ -66,9 +66,10 @@ export function snapshot(video: HTMLVideoElement, maxW = 480): string {
   return c.toDataURL('image/jpeg', 0.75);
 }
 
-export async function openCamera(video: HTMLVideoElement, facing: 'user' | 'environment'): Promise<MediaStream> {
+export async function openCamera(video: HTMLVideoElement, facing: 'user' | 'environment', hd = false): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera needs HTTPS and a modern browser');
-  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+  const size = hd ? { width: { ideal: 1920 }, height: { ideal: 1080 } } : { width: { ideal: 640 }, height: { ideal: 480 } };
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, ...size }, audio: false });
   video.srcObject = stream;
   video.setAttribute('playsinline', 'true');
   await video.play();

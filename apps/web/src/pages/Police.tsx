@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Camera, Printer } from 'lucide-react';
 import { todayIST } from '@afb/shared';
 import { useCan, useSiteId, useWorkers } from '@/lib/hooks';
 import { useSave } from '@/lib/api';
 import { fileToDataUrl } from '@/lib/files';
+import { CameraCapture } from '@/components/CameraCapture';
 import { toast } from '@/lib/store';
 import { Badge, Empty, Loading, PageHeader, Tabs } from '@/components/ui';
 
@@ -17,6 +18,9 @@ export default function Police() {
   const nav = useNavigate();
   const can = useCan();
   const save = useSave({ invalidate: ['workers'], success: 'Updated', onSuccess: () => setSel([]) });
+  const [stampFor, setStampFor] = useState<any>(null);
+  const uploadStamp = (file: string) => stampFor && save.mutate({ method: 'post', url: `/api/workers/${stampFor.id}/documents`, body: { kind: 'police_stamp', label: 'Police stamped form', file } });
+  const fileInput = useRef<HTMLInputElement>(null);
   const list = useMemo(() => (data ?? []).filter((w) => w.police_status === status), [data, status]);
   const all = list.length > 0 && sel.length === list.length;
   const mark = (s: string) => save.mutate({ method: 'post', url: '/api/workers/police-status', body: { ids: sel, police_status: s, date: s === 'submitted' ? todayIST() : undefined } });
@@ -46,26 +50,19 @@ export default function Police() {
               </div>
               <Badge>{w.police_status}</Badge>
               <Link to={`/workers/${w.id}/police-form?photo=1&docs=1`} className="btn-ghost btn-sm" onClick={(e) => e.stopPropagation()} aria-label="Form"><Printer className="h-4 w-4" /></Link>
-              {can('write') && (
-                <span className="btn-ghost btn-sm relative cursor-pointer" title="Upload police-stamped form">
-                  <Camera className="h-4 w-4" />
-                  <input type="file" accept="image/*,application/pdf" capture="environment" className="absolute inset-0 cursor-pointer opacity-0" onClick={(e) => e.stopPropagation()}
-                    onChange={async (e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (!f) return;
-                      try {
-                        await save.mutateAsync({ method: 'post', url: `/api/workers/${w.id}/documents`, body: { kind: 'police_stamp', label: 'Police stamped form', file: await fileToDataUrl(f) } });
-                      } catch {
-                        /* useSave shows the error */
-                      }
-                    }} />
-                </span>
-              )}
+              {can('write') && <button className="btn-ghost btn-sm" title="Photo of police-stamped form" onClick={(e) => { e.preventDefault(); setStampFor(w); }}><Camera className="h-4 w-4" /></button>}
             </label>
           ))}
         </div>
       )}
+      <CameraCapture open={!!stampFor} onClose={() => { if (!fileInput.current?.dataset.pending) setStampFor(null); }} title={stampFor ? `${stampFor.name} — stamped form` : ''} onPhoto={uploadStamp} onError={() => { if (fileInput.current) { fileInput.current.dataset.pending = '1'; fileInput.current.click(); } }} />
+      <input ref={fileInput} type="file" accept="image/*,application/pdf" className="hidden" onChange={async (e) => {
+        const f = e.target.files?.[0];
+        e.target.value = '';
+        delete fileInput.current!.dataset.pending;
+        if (f) uploadStamp(await fileToDataUrl(f));
+        setStampFor(null);
+      }} />
     </div>
   );
 }
