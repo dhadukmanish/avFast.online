@@ -23,6 +23,8 @@ export default function WorkerView() {
   const [addDoc, setAddDoc] = useState<string | null>(null);
   const [docLabel, setDocLabel] = useState('');
   const [del, setDel] = useState(false);
+  const [delDevice, setDelDevice] = useState(true);
+  const [rmDev, setRmDev] = useState(false);
   const save = useSave({ invalidate: ['worker', 'workers'] });
   if (!w) return <Loading />;
   const r = att.data?.[0];
@@ -103,7 +105,12 @@ export default function WorkerView() {
         </div>
       )}
 
-      {isAdmin && <button className="btn-danger" onClick={() => setDel(true)}><Trash2 className="h-4 w-4" /> Delete worker</button>}
+      {isAdmin && (
+        <div className="flex flex-wrap gap-2">
+          {w.device_pin && <button className="btn-secondary" onClick={() => setRmDev(true)}>Remove ID {w.device_pin} from machines</button>}
+          <button className="btn-danger" onClick={() => setDel(true)}><Trash2 className="h-4 w-4" /> Delete worker</button>
+        </div>
+      )}
 
       <FaceRegister workerId={w.id} open={face} onClose={() => setFace(false)} onDone={() => refetch()} />
       <Modal open={addDoc !== null} onClose={() => setAddDoc(null)} title="Add photo / document" footer={<>
@@ -113,7 +120,14 @@ export default function WorkerView() {
         <input className="input mb-3" placeholder="Label, e.g. Bank passbook" value={docLabel} onChange={(e) => setDocLabel(e.target.value)} />
         <ImagePick label="File" pdf value={addDoc} onChange={(v) => setAddDoc(v)} />
       </Modal>
-      <Confirm open={del} onClose={() => setDel(false)} danger title="Delete this worker?" text="Only possible if there is no attendance or payment. Otherwise set status to Left." confirmText="Delete" onConfirm={() => save.mutate({ method: 'del', url: `/api/workers/${w.id}` }, { onSuccess: () => nav('/workers') })} />
+      <Modal open={del} onClose={() => setDel(false)} title="Delete this worker?" footer={<>
+        <button className="btn-secondary" onClick={() => setDel(false)}>Cancel</button>
+        <button className="btn-danger" disabled={save.isPending} onClick={() => save.mutate({ method: 'del', url: `/api/workers/${w.id}${delDevice && w.device_pin ? '?device=1' : ''}` }, { onSuccess: () => nav('/workers') })}>Delete</button>
+      </>}>
+        <p className="text-sm text-slate-600">Only possible if there is no attendance or payment — otherwise set status to <b>Left</b> (and use “Remove from machines”).</p>
+        {w.device_pin && <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={delDevice} onChange={(e) => setDelDevice(e.target.checked)} /><span>Also remove ID <b>{w.device_pin}</b> from both attendance machines. Their face / finger on the machine is deleted too and must be enrolled again if they come back.</span></label>}
+      </Modal>
+      <Confirm open={rmDev} onClose={() => setRmDev(false)} danger title={`Remove ID ${w.device_pin} from machines?`} text="The worker stays in the app with all attendance. On both machines this ID, its face and finger are deleted; they can no longer punch there." confirmText="Remove" onConfirm={() => save.mutate({ method: 'post', url: `/api/workers/${w.id}/remove-from-devices` })} />
     </div>
   );
 }

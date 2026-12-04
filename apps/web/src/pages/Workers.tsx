@@ -85,6 +85,7 @@ function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void
   const sites = useSites().data ?? [];
   const isAdmin = useIsAdmin();
   const KEEP = '__keep';
+  const [rm, setRm] = useState(false);
   const [f, setF] = useState({ agency_id: KEEP, work_type_id: KEEP, site_id: KEEP, pay_to: KEEP, rate_type: KEEP, rate: '', employment_type: KEEP, status: KEEP });
   const save = useSave({ invalidate: ['workers', 'agencies', 'worker'], onSuccess: onDone });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
@@ -101,7 +102,7 @@ function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void
   return (
     <Modal open onClose={onClose} title={`Change ${ids.length} worker(s)`} footer={<>
       <button className="btn-secondary" onClick={onClose}>Cancel</button>
-      <button className="btn-primary" disabled={!Object.keys(body).length || save.isPending} onClick={() => save.mutate({ method: 'post', url: '/api/workers/bulk', body: { ids, set: body } })}>{save.isPending && <Spinner />} Apply to {ids.length}</button>
+      <button className="btn-primary" disabled={!Object.keys(body).length || save.isPending} onClick={() => save.mutate({ method: 'post', url: '/api/workers/bulk', body: { ids, set: body, remove_from_devices: rm && f.status === 'left' } })}>{save.isPending && <Spinner />} Apply to {ids.length}</button>
     </>}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Agency" className="sm:col-span-2"><select className="input" value={f.agency_id} onChange={set('agency_id')}>{keep}<option value="">No agency (direct)</option>{agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
@@ -114,6 +115,7 @@ function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void
           <Field label="Rate ₹ (blank = keep)"><input className="input" inputMode="decimal" value={f.rate} onChange={set('rate')} /></Field>
         </>}
         <Field label="Status"><select className="input" value={f.status} onChange={set('status')}>{keep}<option value="active">Active</option><option value="left">Left</option></select></Field>
+        {isAdmin && f.status === 'left' && <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" className="mt-0.5" checked={rm} onChange={(e) => setRm(e.target.checked)} /><span>Also remove their IDs (face / finger) from both attendance machines</span></label>}
       </div>
     </Modal>
   );

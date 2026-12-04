@@ -40,6 +40,17 @@ async function afterPinChange(workerId: string, pin: string | null, name: string
   if (siteId) for (const dv of await sql`select id from devices where site_id = ${siteId} and is_active`) await sql`insert into device_commands (device_id, command) values (${dv.id}, ${admsCmd.setUser(pin, name)})`;
 }
 
+/** Queue "delete user" on every active machine (both machines carry the same IDs). Face/finger data on the machine is removed too. */
+async function removeFromDevices(pins: (string | null)[]) {
+  const list = pins.filter((p): p is string => !!p);
+  if (!list.length) return 0;
+  const devices = await sql`select id from devices where is_active`;
+  for (const d of devices) for (const pin of list) await sql`insert into device_commands (device_id, command) values (${d.id}, ${admsCmd.deleteUser(pin)})`;
+  // Forget them in the machine user list too, so they do not show up again under Unlinked IDs.
+  await sql`delete from device_users where pin in ${sql(list)}`;
+  return devices.length;
+}
+
 export default async function workerRoutes(app: FastifyInstance) {
   app.get('/api/workers', async (req: FastifyRequest<{ Querystring: { q?: string; site_id?: string; agency_id?: string; status?: string; police_status?: string } }>) => {
     const { q, site_id, agency_id, status = 'active', police_status } = req.query;
@@ -88,13 +99,25 @@ export default async function workerRoutes(app: FastifyInstance) {
   app.post('/api/workers', async (req) => save(req));
   app.put('/api/workers/:id', async (req: FastifyRequest<{ Params: { id: string } }>) => save(req, req.params.id));
 
-  app.delete('/api/workers/:id', async (req: FastifyRequest<{ Params: { id: string } }>) => {
+  app.delete('/api/workers/:id', async (req: FastifyRequest<{ Params: { id: string }; Querystring: { device?: string } }>) => {
     requireAdmin(req);
     const w = await loadWorker(req, req.params.id);
     const [u] = await sql`select 1 from punches where worker_id = ${w.id} union all select 1 from payments where worker_id = ${w.id} union all select 1 from advances where worker_id = ${w.id} limit 1`;
     if (u) throw badRequest('This worker has attendance or payments. Mark as "Left" instead of deleting.');
     await sql`delete from workers where id = ${w.id}`;
-    return { message: 'Deleted' };
+    const n = req.query.device === '1' ? await removeFromDevices([w.device_pin]) : 0;
+    await logActivity(req.auth.id, 'worker.delete', `${w.code} ${w.name}${n ? ' (removed from machines)' : ''}`);
+    return { message: n ? `Deleted. ID ${w.device_pin} will be removed from ${n} machine(s) within a minute.` : 'Deleted' };
+  });
+
+  /** Remove the worker's ID (and face) from the attendance machines; the worker stays in the app. */
+  app.post('/api/workers/:id/remove-from-devices', async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    requireAdmin(req);
+    const w = await loadWorker(req, req.params.id);
+    if (!w.device_pin) throw badRequest('This worker has no device ID');
+    const n = await removeFromDevices([w.device_pin]);
+    await logActivity(req.auth.id, 'worker.remove_from_devices', `${w.code} ${w.name} ID ${w.device_pin}`);
+    return { message: `ID ${w.device_pin} will be removed from ${n} machine(s) within a minute.` };
   });
 
   // Documents: Aadhaar front/back, election card, licence, extra photos.
@@ -132,6 +155,7 @@ export default async function workerRoutes(app: FastifyInstance) {
         pay_to: z.enum(['agency', 'worker']).optional(), rate_type: z.enum(['hour', 'day']).optional(), rate: z.coerce.number().min(0).max(100000).optional(),
         employment_type: z.enum(['contract', 'permanent']).optional(), status: z.enum(['active', 'left']).optional(),
       }),
+      remove_from_devices: z.boolean().optional(),
     }), req.body);
     const set: Record<string, unknown> = { ...b.set };
     if ('rate' in set && req.auth.role !== 'admin') delete set.rate;
@@ -142,9 +166,10 @@ export default async function workerRoutes(app: FastifyInstance) {
     if (set.status === 'left') set.left_on = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
     if (!Object.keys(set).length) throw badRequest('Nothing to change');
     set.updated_at = new Date();
-    const r = await sql`update workers set ${sql(set)} where id in ${sql(b.ids)} ${inList('site_id', req.auth.sites)} returning id`;
-    await logActivity(req.auth.id, 'worker.bulk', `${r.length} workers: ${Object.keys(b.set).join(', ')}`);
-    return { message: `${r.length} worker(s) updated` };
+    const r = await sql`update workers set ${sql(set)} where id in ${sql(b.ids)} ${inList('site_id', req.auth.sites)} returning id, device_pin`;
+    const n = b.remove_from_devices && req.auth.role === 'admin' ? await removeFromDevices(r.map((x) => x.device_pin)) : 0;
+    await logActivity(req.auth.id, 'worker.bulk', `${r.length} workers: ${Object.keys(b.set).join(', ')}${n ? ' + removed from machines' : ''}`);
+    return { message: `${r.length} worker(s) updated${n ? ` · their IDs will be removed from ${n} machine(s)` : ''}` };
   });
 
   // Police verification status in bulk.
