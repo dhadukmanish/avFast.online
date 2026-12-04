@@ -226,9 +226,18 @@ function Log() {
 
 function Unlinked() {
   const { data, isLoading } = useQuery({ queryKey: ['unlinked'], queryFn: () => api.get<any[]>('/api/attendance/unlinked') });
+  const can = useCan();
+  const addAll = useSave({ invalidate: ['unlinked', 'workers', 'daily', 'register', 'dashboard'] });
   if (isLoading) return <Loading />;
+  const ready = (data ?? []).filter((u) => u.site_id).length;
   return (
     <div className="space-y-3">
+      {can('write') && ready > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-brand-50 p-3 ring-1 ring-brand-200">
+          <span className="flex-1 text-sm">Add all {ready} ID(s) as workers now with the machine's name — fill agency, rate and documents later.</span>
+          <button className="btn-primary" disabled={addAll.isPending} onClick={() => confirm(`Create ${ready} workers from the machine IDs?`) && addAll.mutate({ method: 'post', url: '/api/attendance/unlinked/create-all' })}>Add all as workers</button>
+        </div>
+      )}
       <p className="text-sm text-slate-600">These IDs punch on the face machine but no worker has that Device ID. “Add as worker” opens the form with the ID, the name saved on the machine and the site filled in — old punches get linked when you save. No name? Devices → “Read user list” once.</p>
       {!data?.length ? <div className="card"><Empty title="All device IDs are linked" /></div> : (
         <div className="card divide-y divide-line">

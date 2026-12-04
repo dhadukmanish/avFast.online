@@ -51,6 +51,31 @@ export default async function attendanceRoutes(app: FastifyInstance) {
     where p.worker_id is null and not p.is_deleted ${inList('p.site_id', req.auth.sites)}
     group by p.device_pin order by max(p.punch_at) desc limit 500`);
 
+  /**
+   * Creates a worker for every device ID that punches but has no worker yet: name = the name typed on the machine
+   * (or "Worker <ID>"), site = where it punched. Details (agency, rate, documents) are filled in later. Old punches get linked.
+   */
+  app.post('/api/attendance/unlinked/create-all', async (req) => {
+    if (req.auth.role === 'viewer') throw badRequest('View-only access');
+    const pins = await sql`
+      select p.device_pin, max(p.site_id::text) as site_id,
+        (select du.name from device_users du where du.pin = p.device_pin and du.name <> '' order by du.seen_at desc limit 1) as name
+      from punches p
+      where p.worker_id is null and not p.is_deleted and p.site_id is not null and p.device_pin ~ '^[0-9]{1,9}$' ${inList('p.site_id', req.auth.sites)}
+      group by p.device_pin`;
+    let created = 0;
+    await sql.begin(async (tx) => {
+      for (const p of pins) {
+        const [taken] = await tx`select 1 from workers where device_pin = ${p.device_pin} and status = 'active'`;
+        if (taken) continue;
+        const [w] = await tx`insert into workers ${tx({ name: (p.name || `Worker ${p.device_pin}`).trim(), device_pin: p.device_pin, site_id: p.site_id, pay_to: 'worker', notes: 'Added from attendance machine — fill agency, rate and documents', created_by: req.auth.id })} returning id`;
+        await tx`update punches set worker_id = ${w.id} where worker_id is null and device_pin = ${p.device_pin} and site_id is not null`;
+        created++;
+      }
+    });
+    return { message: `${created} worker(s) added`, created };
+  });
+
   /** Supervisor adds a missed punch by hand. */
   app.post('/api/attendance/manual', async (req) => {
     const b = parse(z.object({ worker_id: z.string().uuid(), site_id: z.string().uuid(), at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/) }), req.body);
