@@ -44,7 +44,7 @@ export default async function workerRoutes(app: FastifyInstance) {
   app.get('/api/workers', async (req: FastifyRequest<{ Querystring: { q?: string; site_id?: string; agency_id?: string; status?: string; police_status?: string } }>) => {
     const { q, site_id, agency_id, status = 'active', police_status } = req.query;
     const scope = siteScope(req, site_id);
-    return sql`select w.id, w.code, w.name, w.mobile, w.device_pin, w.photo_file, w.status, w.police_status, w.rate_type, w.rate, w.pay_to, w.site_id, w.agency_id,
+    return sql`select w.id, w.code, w.name, w.mobile, w.device_pin, w.photo_file, w.status, w.police_status, w.rate_type, w.rate, w.pay_to, w.site_id, w.agency_id, w.work_type_id, w.joined_on,
         (w.face_descriptor is not null) as has_face, s.name as site_name, a.name as agency_name, t.name as work_type
       from workers w left join sites s on s.id = w.site_id left join agencies a on a.id = w.agency_id left join work_types t on t.id = w.work_type_id
       where true ${status !== 'all' ? sql`and w.status = ${status}` : sql``}
@@ -52,7 +52,7 @@ export default async function workerRoutes(app: FastifyInstance) {
       ${agency_id === 'none' ? sql`and w.agency_id is null` : agency_id ? sql`and w.agency_id = ${agency_id}` : sql``}
       ${police_status ? sql`and w.police_status = ${police_status}` : sql``}
       ${q?.trim() ? sql`and (w.name ilike ${like(q.trim())} or w.code ilike ${like(q.trim())} or w.mobile ilike ${like(q.trim())} or w.device_pin = ${q.trim()})` : sql``}
-      order by w.name limit 1000`;
+      order by nullif(regexp_replace(coalesce(w.device_pin, ''), '[^0-9]', '', 'g'), '')::bigint nulls last, w.name limit 3000`;
   });
 
   app.get('/api/workers/:id', async (req: FastifyRequest<{ Params: { id: string } }>) => {
@@ -121,6 +121,30 @@ export default async function workerRoutes(app: FastifyInstance) {
     const photo = b.photo ? saveDataUrl(b.photo) : null;
     await sql`update workers set face_descriptor = ${b.descriptor ? sql.json(b.descriptor) : null}, photo_file = coalesce(${photo}, photo_file), updated_at = now() where id = ${w.id}`;
     return { message: b.descriptor ? 'Face registered' : 'Face removed' };
+  });
+
+  /** Change many workers at once: agency, work type, site, pay settings. Rate only for admin. */
+  app.post('/api/workers/bulk', async (req) => {
+    const b = parse(z.object({
+      ids: z.array(z.string().uuid()).min(1).max(1000),
+      set: z.object({
+        agency_id: z.string().uuid().nullable().optional(), work_type_id: z.coerce.number().int().nullable().optional(), site_id: z.string().uuid().optional(),
+        pay_to: z.enum(['agency', 'worker']).optional(), rate_type: z.enum(['hour', 'day']).optional(), rate: z.coerce.number().min(0).max(100000).optional(),
+        employment_type: z.enum(['contract', 'permanent']).optional(), status: z.enum(['active', 'left']).optional(),
+      }),
+    }), req.body);
+    const set: Record<string, unknown> = { ...b.set };
+    if ('rate' in set && req.auth.role !== 'admin') delete set.rate;
+    if (set.site_id) assertSite(req, set.site_id as string);
+    // Giving an agency means the agency bills for them, unless told otherwise.
+    if (set.agency_id && !set.pay_to) set.pay_to = 'agency';
+    if (set.agency_id === null) set.pay_to = 'worker';
+    if (set.status === 'left') set.left_on = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+    if (!Object.keys(set).length) throw badRequest('Nothing to change');
+    set.updated_at = new Date();
+    const r = await sql`update workers set ${sql(set)} where id in ${sql(b.ids)} ${inList('site_id', req.auth.sites)} returning id`;
+    await logActivity(req.auth.id, 'worker.bulk', `${r.length} workers: ${Object.keys(b.set).join(', ')}`);
+    return { message: `${r.length} worker(s) updated` };
   });
 
   // Police verification status in bulk.
