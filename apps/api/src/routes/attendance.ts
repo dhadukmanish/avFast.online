@@ -45,8 +45,9 @@ export default async function attendanceRoutes(app: FastifyInstance) {
 
   /** Device punches whose ID is not given to any worker yet. */
   app.get('/api/attendance/unlinked', async (req) => sql`
-    select p.device_pin, count(*)::int as punches, max(p.punch_at) as last_at, max(s.name) as site_name, max(du.name) as device_name_on_device
-    from punches p left join sites s on s.id = p.site_id left join device_users du on du.device_id = p.device_id and du.pin = p.device_pin
+    select p.device_pin, count(*)::int as punches, max(p.punch_at) as last_at, max(s.name) as site_name, max(p.site_id::text) as site_id,
+      (select du.name from device_users du where du.pin = p.device_pin and du.name <> '' order by du.seen_at desc limit 1) as device_name_on_device
+    from punches p left join sites s on s.id = p.site_id
     where p.worker_id is null and not p.is_deleted ${inList('p.site_id', req.auth.sites)}
     group by p.device_pin order by max(p.punch_at) desc limit 500`);
 

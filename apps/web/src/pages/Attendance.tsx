@@ -229,7 +229,7 @@ function Unlinked() {
   if (isLoading) return <Loading />;
   return (
     <div className="space-y-3">
-      <p className="text-sm text-slate-600">These IDs punch on the face machine but no worker has that Device ID. Open the worker and type the ID in “Device ID” — old punches get linked automatically.</p>
+      <p className="text-sm text-slate-600">These IDs punch on the face machine but no worker has that Device ID. “Add as worker” opens the form with the ID, the name saved on the machine and the site filled in — old punches get linked when you save. No name? Devices → “Read user list” once.</p>
       {!data?.length ? <div className="card"><Empty title="All device IDs are linked" /></div> : (
         <div className="card divide-y divide-line">
           {data.map((u) => (
@@ -237,7 +237,7 @@ function Unlinked() {
               <span className="w-16 font-bold">ID {u.device_pin}</span>
               <span className="flex-1 truncate">{u.device_name_on_device || '—'} <span className="text-slate-500">· {u.site_name ?? ''}</span></span>
               <span className="text-xs text-slate-500">{u.punches} punches</span>
-              <Link to={`/workers/new`} className="btn-secondary btn-sm">New worker</Link>
+              <Link to={`/workers/new${qs({ pin: u.device_pin, name: u.device_name_on_device ?? '', site: u.site_id ?? '' })}`} className="btn-primary btn-sm">Add as worker</Link>
             </div>
           ))}
         </div>

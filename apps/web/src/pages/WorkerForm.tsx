@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
 import { api, errText } from '@/lib/api';
@@ -51,7 +51,9 @@ export default function WorkerForm() {
   const agencies = useAgencies().data ?? [];
   const workTypes = useWorkTypes();
   const existing = useQuery({ queryKey: ['worker', id], queryFn: () => api.get<any>(`/api/workers/${id}`), enabled: !!id });
-  const [f, setF] = useState<Form>({ ...EMPTY, site_id: headerSite });
+  const [sp] = useSearchParams();
+  // From Attendance → Unlinked IDs: device ID, the name typed on the machine and the site come pre-filled.
+  const [f, setF] = useState<Form>({ ...EMPTY, site_id: sp.get('site') || headerSite, device_pin: sp.get('pin') ?? '', name: sp.get('name') ?? '' });
   const [docs, setDocs] = useState<Partial<Record<DocKind, string | null>>>({});
   const [busy, setBusy] = useState(false);
   const [newType, setNewType] = useState('');
