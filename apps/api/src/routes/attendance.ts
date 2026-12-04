@@ -43,32 +43,45 @@ export default async function attendanceRoutes(app: FastifyInstance) {
       order by p.punch_at desc limit 3000`;
   });
 
-  /** Device punches whose ID is not given to any worker yet. */
-  app.get('/api/attendance/unlinked', async (req) => sql`
-    select p.device_pin, count(*)::int as punches, max(p.punch_at) as last_at, max(s.name) as site_name, max(p.site_id::text) as site_id,
-      (select du.name from device_users du where du.pin = p.device_pin and du.name <> '' order by du.seen_at desc limit 1) as device_name_on_device
-    from punches p left join sites s on s.id = p.site_id
-    where p.worker_id is null and not p.is_deleted ${inList('p.site_id', req.auth.sites)}
-    group by p.device_pin order by max(p.punch_at) desc limit 500`);
+  /**
+   * Device IDs with no worker yet: IDs that punched, plus users enrolled on a machine (from "Read user list")
+   * who have not punched. Site = where they punched, else the machine's site.
+   */
+  const unlinked = (req: any) => sql`
+    with cand as (
+      select p.device_pin as pin, count(*)::int as punches, max(p.punch_at) as last_at, max(p.site_id::text) as site_id
+      from punches p where p.worker_id is null and not p.is_deleted ${inList('p.site_id', req.auth.sites)}
+      group by p.device_pin
+      union all
+      select du.pin, 0, null, max(d.site_id::text)
+      from device_users du join devices d on d.id = du.device_id
+      where d.site_id is not null ${inList('d.site_id', req.auth.sites)}
+        and not exists (select 1 from workers w where w.device_pin = du.pin and w.status = 'active')
+      group by du.pin
+    ), g as (
+      select pin, sum(punches)::int as punches, max(last_at) as last_at, max(site_id) as site_id from cand group by pin
+    )
+    select g.pin as device_pin, g.punches, g.last_at, g.site_id, s.name as site_name,
+      (select du.name from device_users du where du.pin = g.pin and du.name <> '' order by du.seen_at desc limit 1) as device_name_on_device
+    from g left join sites s on s.id = g.site_id::uuid
+    order by g.last_at desc nulls last, nullif(regexp_replace(g.pin, '[^0-9]', '', 'g'), '')::bigint
+    limit 2000`;
+
+  app.get('/api/attendance/unlinked', async (req) => unlinked(req));
 
   /**
-   * Creates a worker for every device ID that punches but has no worker yet: name = the name typed on the machine
-   * (or "Worker <ID>"), site = where it punched. Details (agency, rate, documents) are filled in later. Old punches get linked.
+   * Creates a worker for every unlinked device ID (punched or only enrolled on the machine): name = the name typed on
+   * the machine (or "Worker <ID>"), site as above. Details (agency, rate, documents) are filled in later. Old punches get linked.
    */
   app.post('/api/attendance/unlinked/create-all', async (req) => {
     if (req.auth.role === 'viewer') throw badRequest('View-only access');
-    const pins = await sql`
-      select p.device_pin, max(p.site_id::text) as site_id,
-        (select du.name from device_users du where du.pin = p.device_pin and du.name <> '' order by du.seen_at desc limit 1) as name
-      from punches p
-      where p.worker_id is null and not p.is_deleted and p.site_id is not null and p.device_pin ~ '^[0-9]{1,9}$' ${inList('p.site_id', req.auth.sites)}
-      group by p.device_pin`;
+    const pins = (await unlinked(req)).filter((p) => p.site_id && /^[0-9]{1,9}$/.test(p.device_pin));
     let created = 0;
     await sql.begin(async (tx) => {
       for (const p of pins) {
         const [taken] = await tx`select 1 from workers where device_pin = ${p.device_pin} and status = 'active'`;
         if (taken) continue;
-        const [w] = await tx`insert into workers ${tx({ name: (p.name || `Worker ${p.device_pin}`).trim(), device_pin: p.device_pin, site_id: p.site_id, pay_to: 'worker', notes: 'Added from attendance machine — fill agency, rate and documents', created_by: req.auth.id })} returning id`;
+        const [w] = await tx`insert into workers ${tx({ name: (p.device_name_on_device || `Worker ${p.device_pin}`).trim(), device_pin: p.device_pin, site_id: p.site_id, pay_to: 'worker', notes: 'Added from attendance machine — fill agency, rate and documents', created_by: req.auth.id })} returning id`;
         await tx`update punches set worker_id = ${w.id} where worker_id is null and device_pin = ${p.device_pin} and site_id is not null`;
         created++;
       }

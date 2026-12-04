@@ -238,14 +238,14 @@ function Unlinked() {
           <button className="btn-primary" disabled={addAll.isPending} onClick={() => confirm(`Create ${ready} workers from the machine IDs?`) && addAll.mutate({ method: 'post', url: '/api/attendance/unlinked/create-all' })}>Add all as workers</button>
         </div>
       )}
-      <p className="text-sm text-slate-600">These IDs punch on the face machine but no worker has that Device ID. “Add as worker” opens the form with the ID, the name saved on the machine and the site filled in — old punches get linked when you save. No name? Devices → “Read user list” once.</p>
+      <p className="text-sm text-slate-600">These IDs are on the face machine (punched, or only enrolled) but no worker has that Device ID. “Add as worker” opens the form with the ID, the name saved on the machine and the site filled in — old punches get linked when you save. No name? Devices → “Read user list” once.</p>
       {!data?.length ? <div className="card"><Empty title="All device IDs are linked" /></div> : (
         <div className="card divide-y divide-line">
           {data.map((u) => (
             <div key={u.device_pin} className="flex items-center gap-3 px-3 py-2.5 text-sm">
               <span className="w-16 font-bold">ID {u.device_pin}</span>
               <span className="flex-1 truncate">{u.device_name_on_device || '—'} <span className="text-slate-500">· {u.site_name ?? ''}</span></span>
-              <span className="text-xs text-slate-500">{u.punches} punches</span>
+              <span className="text-xs text-slate-500">{u.punches ? `${u.punches} punches` : 'enrolled, no punch yet'}</span>
               <Link to={`/workers/new${qs({ pin: u.device_pin, name: u.device_name_on_device ?? '', site: u.site_id ?? '' })}`} className="btn-primary btn-sm">Add as worker</Link>
             </div>
           ))}
