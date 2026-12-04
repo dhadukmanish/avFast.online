@@ -99,26 +99,49 @@ export default async function workerRoutes(app: FastifyInstance) {
   app.post('/api/workers', async (req) => save(req));
   app.put('/api/workers/:id', async (req: FastifyRequest<{ Params: { id: string } }>) => save(req, req.params.id));
 
-  app.delete('/api/workers/:id', async (req: FastifyRequest<{ Params: { id: string }; Querystring: { device?: string } }>) => {
+  /**
+   * Delete workers. mode "device": only remove their IDs (face / finger) from the attendance machines; the worker stays.
+   * mode "both": also from the app. A worker with attendance or payments is not erased (the hisab must stay):
+   * they become "Left" (hidden from active lists) — everyone else is deleted.
+   */
+  const deleteWorkers = async (req: FastifyRequest, ids: string[], mode: 'device' | 'both') => {
     requireAdmin(req);
-    const w = await loadWorker(req, req.params.id);
-    const [u] = await sql`select 1 from punches where worker_id = ${w.id} union all select 1 from payments where worker_id = ${w.id} union all select 1 from advances where worker_id = ${w.id} limit 1`;
-    if (u) throw badRequest('This worker has attendance or payments. Mark as "Left" instead of deleting.');
-    await sql`delete from workers where id = ${w.id}`;
-    const n = req.query.device === '1' ? await removeFromDevices([w.device_pin]) : 0;
-    await logActivity(req.auth.id, 'worker.delete', `${w.code} ${w.name}${n ? ' (removed from machines)' : ''}`);
-    return { message: n ? `Deleted. ID ${w.device_pin} will be removed from ${n} machine(s) within a minute.` : 'Deleted' };
+    const ws = await sql`select id, code, name, device_pin from workers where id in ${sql(ids)} ${inList('site_id', req.auth.sites)}`;
+    if (!ws.length) throw notFound('Worker not found');
+    const machines = await removeFromDevices(ws.map((w) => w.device_pin));
+    let deleted = 0;
+    let left = 0;
+    if (mode === 'both') {
+      const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+      for (const w of ws) {
+        const [used] = await sql`select 1 from punches where worker_id = ${w.id} union all select 1 from payments where worker_id = ${w.id} union all select 1 from advances where worker_id = ${w.id} limit 1`;
+        if (used) {
+          await sql`update workers set status = 'left', left_on = coalesce(left_on, ${today}), updated_at = now() where id = ${w.id}`;
+          left++;
+        } else {
+          await sql`delete from workers where id = ${w.id}`;
+          deleted++;
+        }
+      }
+    }
+    await logActivity(req.auth.id, mode === 'both' ? 'worker.delete' : 'worker.remove_from_devices', ws.map((w) => `${w.code} ${w.name}`).join(', ').slice(0, 450));
+    const parts: string[] = [];
+    if (machines) parts.push(`removed from ${machines} machine(s) (within a minute)`);
+    if (deleted) parts.push(`${deleted} deleted from the app`);
+    if (left) parts.push(`${left} kept as "Left" because they have attendance / payments`);
+    return { message: `${ws.length} worker(s): ${parts.join('; ') || 'nothing to remove'}`, deleted, left };
+  };
+
+  app.delete('/api/workers/:id', async (req: FastifyRequest<{ Params: { id: string }; Querystring: { mode?: string; device?: string } }>) =>
+    deleteWorkers(req, [req.params.id], req.query.mode === 'device' ? 'device' : 'both'));
+
+  app.post('/api/workers/bulk-delete', async (req) => {
+    const b = parse(z.object({ ids: z.array(z.string().uuid()).min(1).max(1000), mode: z.enum(['device', 'both']) }), req.body);
+    return deleteWorkers(req, b.ids, b.mode);
   });
 
   /** Remove the worker's ID (and face) from the attendance machines; the worker stays in the app. */
-  app.post('/api/workers/:id/remove-from-devices', async (req: FastifyRequest<{ Params: { id: string } }>) => {
-    requireAdmin(req);
-    const w = await loadWorker(req, req.params.id);
-    if (!w.device_pin) throw badRequest('This worker has no device ID');
-    const n = await removeFromDevices([w.device_pin]);
-    await logActivity(req.auth.id, 'worker.remove_from_devices', `${w.code} ${w.name} ID ${w.device_pin}`);
-    return { message: `ID ${w.device_pin} will be removed from ${n} machine(s) within a minute.` };
-  });
+  app.post('/api/workers/:id/remove-from-devices', async (req: FastifyRequest<{ Params: { id: string } }>) => deleteWorkers(req, [req.params.id], 'device'));
 
   // Documents: Aadhaar front/back, election card, licence, extra photos.
   app.post('/api/workers/:id/documents', async (req: FastifyRequest<{ Params: { id: string } }>) => {

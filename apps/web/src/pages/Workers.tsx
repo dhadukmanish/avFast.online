@@ -6,6 +6,7 @@ import { useAgencies, useCan, useIsAdmin, useSiteId, useSites, useWorkTypes, use
 import { downloadCsv } from '@/lib/files';
 import { Avatar } from '@/components/Timesheet';
 import { DataTable, type Column } from '@/components/DataTable';
+import { DeleteWorkers } from '@/components/DeleteWorkers';
 import { Empty, Field, Loading, Modal, PageHeader, SearchBox, Spinner, cx } from '@/components/ui';
 
 const pinNum = (w: any) => (w.device_pin ? Number(String(w.device_pin).replace(/\D/g, '')) : null);
@@ -18,6 +19,7 @@ export default function Workers() {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<string[]>([]);
   const [bulk, setBulk] = useState(false);
+  const [del, setDel] = useState(false);
   const { data, isLoading } = useWorkers({ site_id: siteId || undefined, agency_id: agency || undefined, status });
   const agencies = useAgencies().data ?? [];
   const can = useCan();
@@ -64,6 +66,7 @@ export default function Workers() {
         <div className="sticky top-12 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-brand-600 px-3 py-2 text-white shadow-fluent8">
           <span className="text-sm font-semibold">{sel.length} selected</span>
           <button className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand-700" onClick={() => setBulk(true)}>Assign agency / work / rate…</button>
+          {isAdmin && <button className="rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700" onClick={() => setDel(true)}>Delete…</button>}
           <button className="ml-auto rounded-full p-1 hover:bg-white/20" onClick={() => setSel([])} aria-label="Clear selection"><X className="h-4 w-4" /></button>
         </div>
       )}
@@ -73,6 +76,7 @@ export default function Workers() {
           initialSort={{ key: 'pin', dir: 'asc' }} onRowClick={(w) => nav(`/workers/${w.id}`)}
           empty={<Empty icon={<HardHat className="h-10 w-10" />} title="No workers" text="Add workers, or use Attendance → Unlinked IDs → Add all as workers." />} />
       )}
+      {del && <DeleteWorkers ids={sel} label={`${sel.length} worker(s)`} onClose={() => setDel(false)} onDone={() => setSel([])} />}
       {bulk && <BulkEdit ids={sel} onClose={() => setBulk(false)} onDone={() => { setBulk(false); setSel([]); }} />}
     </div>
   );
