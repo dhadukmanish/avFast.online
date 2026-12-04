@@ -75,46 +75,49 @@ export default function Board() {
 
   const steps: [string, number, string][] = [
     ['Workers', count.all, 'bg-brand-600 text-white'],
-    ['Police submitted', count.submitted, count.submitted === count.all && count.all ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-600'],
-    ['Police approved', count.approved, count.approved === count.all && count.all ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-600'],
-    ['Face registered', count.face, count.face === count.all && count.all ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-600'],
-    ['Present today', count.present, count.present ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600'],
+    ['Police submitted', count.submitted, count.submitted === count.all && count.all ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-50 text-slate-700'],
+    ['Police approved', count.approved, count.approved === count.all && count.all ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-50 text-slate-700'],
+    ['Face registered', count.face, count.face === count.all && count.all ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-50 text-slate-700'],
+    ['Present today', count.present, count.present ? 'bg-emerald-600 text-white' : 'bg-slate-50 text-slate-700'],
   ];
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
+    <div className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
       {/* ---------- agencies ---------- */}
-      <aside className="rounded-2xl bg-white p-3 shadow-fluent lg:sticky lg:top-14 lg:max-h-[calc(100vh-4.5rem)] lg:overflow-y-auto">
+      <aside className="flex flex-col rounded-2xl bg-white p-3 shadow-fluent lg:sticky lg:top-14 lg:h-[calc(100vh-4.5rem)]">
         <div className="mb-2 flex items-center justify-between px-1">
           <h2 className="text-lg font-bold">Agencies</h2>
           {isAdmin && <button className="rounded-full p-1.5 text-brand-700 hover:bg-brand-50" onClick={() => setEdit({ ...AGENCY_BLANK })} aria-label="New agency"><Plus className="h-4 w-4" /></button>}
         </div>
         <label className="mb-3 flex items-center gap-2 rounded-full border border-slate-200 px-3 py-1.5 text-sm"><Search className="h-4 w-4 text-slate-400" /><input className="w-full bg-transparent outline-none" placeholder="Search agency" value={q} onChange={(e) => setQ(e.target.value)} /></label>
         {!list.length && <Empty icon={<Users className="h-8 w-8" />} title="No agencies" />}
-        <div className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
+        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:flex-1 lg:flex-col lg:overflow-y-auto lg:overflow-x-visible [scrollbar-width:thin]">
           {list.map((a) => {
             const st = stats.get(a.id) ?? { total: a.workers, present: 0 };
             const on = a.id === agencyId;
             return (
-              <div key={a.id} onClick={() => setSelId(a.id)} role="button" className={cx('min-w-[240px] cursor-pointer rounded-xl border p-3 transition lg:min-w-0', on ? 'border-brand-200 bg-brand-50 shadow-fluent' : 'border-slate-100 bg-slate-50/60 hover:bg-slate-50')}>
+              <div key={a.id} onClick={() => setSelId(a.id)} role="button" className={cx('relative min-w-[250px] shrink-0 cursor-pointer rounded-xl border px-3 py-2.5 transition lg:min-w-0', on ? 'border-brand-300 bg-brand-50 shadow-fluent before:absolute before:inset-y-3 before:left-0 before:w-1 before:rounded-r before:bg-brand-600' : 'border-slate-100 bg-white hover:border-slate-200 hover:bg-slate-50')}>
                 <div className="flex items-center gap-2.5">
-                  <Avatar name={a.name} size={36} />
+                  <Avatar name={a.name} size={34} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold text-slate-900">{a.name}</div>
-                    <div className="truncate text-xs text-slate-500">{a.contact_person ?? '—'}</div>
+                    <div className="truncate text-[13.5px] font-semibold leading-tight text-slate-900">{a.name}</div>
+                    <div className="truncate text-[11.5px] text-slate-500">{a.contact_person ?? '—'}</div>
+                  </div>
+                  <div className="text-right leading-tight">
+                    <div className="text-sm font-bold tabular-nums text-slate-900">{st.present}<span className="text-xs font-medium text-slate-400">/{st.total}</span></div>
+                    <div className="text-[10px] text-slate-500">present</div>
                   </div>
                 </div>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  <Pill className="bg-white text-slate-600 ring-1 ring-slate-200">{st.total} workers</Pill>
-                  <Pill className={st.present ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-500 ring-1 ring-slate-200'}>{st.present} present</Pill>
+                <div className="mt-2 flex items-center gap-1.5">
                   {a.contract_type === 'lumpsum' && <Pill className="bg-amber-100 text-amber-800">Lumpsum</Pill>}
+                  {a.work_types?.[0] && <Pill className="max-w-[110px] truncate bg-slate-100 text-slate-600">{a.work_types[0].name}</Pill>}
+                  {a.mobile && (
+                    <span className="ml-auto flex gap-1" onClick={(e) => e.stopPropagation()}>
+                      <a href={`tel:${a.mobile}`} title="Call" className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-brand-700 ring-1 ring-slate-200 hover:bg-brand-50"><Phone className="h-3.5 w-3.5" /></a>
+                      <a href={wa(a.mobile)} target="_blank" rel="noreferrer" title="WhatsApp" className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-emerald-700 ring-1 ring-slate-200 hover:bg-emerald-50"><MessageCircle className="h-3.5 w-3.5" /></a>
+                    </span>
+                  )}
                 </div>
-                {a.mobile && (
-                  <div className="mt-2 flex gap-1.5" onClick={(e) => e.stopPropagation()}>
-                    <a href={`tel:${a.mobile}`} className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-brand-700 ring-1 ring-slate-200"><Phone className="h-3 w-3" /> Call</a>
-                    <a href={wa(a.mobile)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-slate-200"><MessageCircle className="h-3 w-3" /> WhatsApp</a>
-                  </div>
-                )}
               </div>
             );
           })}
@@ -125,7 +128,7 @@ export default function Board() {
         <section className="min-w-0 space-y-4">
           {/* ---------- header ---------- */}
           <div className="rounded-2xl bg-gradient-to-br from-brand-50 to-white p-4 shadow-fluent">
-            <div className="mb-3 flex flex-wrap gap-1.5">
+            <div className="mb-4 flex flex-wrap gap-1.5">
               <ToolBtn icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={refresh}>Refresh</ToolBtn>
               {can('write') && <ToolBtn icon={<Plus className="h-3.5 w-3.5" />} to="/workers/new">New worker</ToolBtn>}
               <ToolBtn icon={<Download className="h-3.5 w-3.5" />} onClick={exportSheet}>Export timesheet</ToolBtn>
@@ -145,18 +148,19 @@ export default function Board() {
               </div>
               <div className="text-right text-xs text-slate-500">Contact<div className="text-sm font-semibold text-slate-800">{sel.contact_person ?? '—'}</div>{sel.mobile}</div>
             </div>
-            {/* verification flow */}
-            <div className="mt-4 flex items-center gap-1 overflow-x-auto rounded-full bg-white/70 p-1.5 ring-1 ring-slate-100">
+            {/* verification flow: equal steps, number on top */}
+            <div className="mt-4 grid grid-cols-5 gap-1.5 rounded-2xl bg-white/80 p-1.5 ring-1 ring-slate-100 max-sm:flex max-sm:overflow-x-auto">
               {steps.map(([label, n, cls], i) => (
-                <div key={label} className="flex shrink-0 items-center gap-1">
-                  {i > 0 && <ChevronRight className="h-4 w-4 text-slate-400" />}
-                  <span className={cx('flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold ring-1 ring-slate-100', cls)}>{label}<span className="rounded-full bg-black/10 px-1.5 tabular-nums">{n}</span></span>
+                <div key={label} className={cx('relative flex min-w-[112px] flex-col items-center justify-center rounded-xl px-2 py-2 text-center', cls)}>
+                  <span className="text-lg font-bold leading-none tabular-nums">{n}</span>
+                  <span className="mt-1 text-[11px] font-medium leading-tight opacity-90">{label}</span>
+                  {i < steps.length - 1 && <ChevronRight className="absolute -right-[11px] top-1/2 z-[1] h-4 w-4 -translate-y-1/2 rounded-full bg-white text-slate-400 shadow-sm max-sm:hidden" />}
                 </div>
               ))}
             </div>
-            <div className="mt-3 flex gap-1.5">
+            <div className="mt-3 inline-flex gap-1 rounded-full bg-white p-1 ring-1 ring-slate-200">
               {(['timesheet', 'workers', 'today'] as const).map((t) => (
-                <button key={t} onClick={() => setTab(t)} className={cx('rounded-full px-4 py-1.5 text-xs font-semibold', tab === t ? 'bg-brand-600 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200')}>{t === 'timesheet' ? 'Timesheet' : t === 'workers' ? `Workers (${ws.length})` : 'Today'}</button>
+                <button key={t} onClick={() => setTab(t)} className={cx('rounded-full px-4 py-1.5 text-xs font-semibold transition', tab === t ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100')}>{t === 'timesheet' ? 'Timesheet' : t === 'workers' ? `Workers (${ws.length})` : 'Today'}</button>
               ))}
             </div>
           </div>

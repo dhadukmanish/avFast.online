@@ -70,7 +70,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <div key={section}>
             <div className="mx-3 mb-1 mt-4 text-[11px] font-semibold text-slate-500">{section}</div>
             {items.map((i) => (
-              <NavLink key={i.to} to={i.to} end={i.end} onClick={onNavigate} className={({ isActive }) => cx('relative my-0.5 flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors', isActive ? 'bg-white font-semibold text-brand-700 shadow-fluent before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[3px] before:rounded-full before:bg-brand-600' : 'hover:bg-white/60 hover:text-slate-900')}>
+              <NavLink key={i.to} to={i.to} end={i.end} onClick={onNavigate} className={({ isActive }) => cx('relative my-0.5 flex items-center gap-3 rounded-md px-3 py-2 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-300', isActive ? 'bg-white font-semibold text-brand-700 shadow-fluent before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[3px] before:rounded-full before:bg-brand-600' : 'hover:bg-white/60 hover:text-slate-900')}>
                 {i.icon}
                 {i.label}
               </NavLink>
@@ -161,7 +161,7 @@ export function AppLayout() {
           </div>
         </header>
         <div className="min-h-[calc(100vh-3rem)] bg-canvas lg:rounded-tl-xl print:bg-white">
-          <main className="mx-auto max-w-7xl px-3 pb-28 pt-4 sm:px-5 lg:pb-10 print:max-w-none print:p-0">
+          <main className="mx-auto max-w-[1680px] px-3 pb-28 pt-4 sm:px-5 lg:pb-10 print:max-w-none print:p-0">
             <Outlet />
           </main>
         </div>
