@@ -25,16 +25,16 @@ export function Timesheet({ rows, from, to, onCell }: { rows: SheetRow[]; from: 
   const dayTotal = (d: string) => rows.reduce((s, r) => s + (r.days.find((x) => x.date === d)?.hours ?? 0), 0);
   const dayCount = (d: string) => rows.filter((r) => r.days.some((x) => x.date === d)).length;
   return (
-    <div className="overflow-x-auto rounded-xl border border-line bg-white">
-      <table className="w-full border-separate border-spacing-0 text-xs">
+    <div className="overflow-x-auto rounded-xl border border-line bg-white print:overflow-visible print:rounded-none print:border-0">
+      <table className="w-full border-separate border-spacing-0 text-xs print:text-[9px]">
         <thead>
           <tr>
-            <th className="sticky left-0 z-[2] min-w-[190px] border-b border-line bg-slate-50 px-3 py-2 text-left text-[11px] font-semibold text-slate-600">Worker</th>
+            <th className="sticky left-0 z-[2] min-w-[190px] border-b border-line bg-slate-50 px-3 py-2 text-left print:min-w-[120px] text-[11px] font-semibold text-slate-600">Worker</th>
             {days.map((d) => {
               const dt = new Date(`${d}T00:00:00Z`);
               const sun = dt.getUTCDay() === 0;
               return (
-                <th key={d} className={cx('min-w-[78px] border-b border-l border-line px-1.5 py-2 text-center font-semibold', d === today ? 'bg-brand-50 text-brand-800' : sun ? 'bg-amber-50/60 text-amber-800' : 'bg-slate-50 text-slate-600')}>
+                <th key={d} className={cx('min-w-[78px] border-b border-l border-line px-1.5 py-2 text-center font-semibold print:min-w-0', d === today ? 'bg-brand-50 text-brand-800' : sun ? 'bg-amber-50/60 text-amber-800' : 'bg-slate-50 text-slate-600')}>
                   <div className="text-[10px] font-medium opacity-70">{DOW[dt.getUTCDay()]}</div>
                   <div className="text-[13px]">{d.slice(8)}</div>
                 </th>
@@ -52,7 +52,7 @@ export function Timesheet({ rows, from, to, onCell }: { rows: SheetRow[]; from: 
                   <Avatar name={r.worker.name} file={r.worker.photo_file} size={28} />
                   <div className="min-w-0">
                     <div className="truncate font-semibold text-slate-800">{r.worker.name}</div>
-                    <div className="truncate text-[10.5px] text-slate-500">{[r.worker.code, r.worker.work_type].filter(Boolean).join(' · ')}</div>
+                    <div className="truncate text-[10.5px] text-slate-500">{[(r.worker as any).device_pin ? `ID ${(r.worker as any).device_pin}` : null, r.worker.code, r.worker.work_type].filter(Boolean).join(' · ')}</div>
                   </div>
                 </div>
               </td>

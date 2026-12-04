@@ -40,6 +40,9 @@ export default function Board() {
   const [span, setSpan] = useState<7 | 14 | 31>(7);
   const [fix, setFix] = useState<{ w: any; date: string } | null>(null);
   const [edit, setEdit] = useState<any>(null);
+  const [tq, setTq] = useState('');
+  const [tType, setTType] = useState('');
+  const [tShow, setTShow] = useState<'all' | 'present' | 'missing' | 'absent'>('all');
 
   const stats = useMemo(() => {
     const m = new Map<string, { total: number; present: number }>();
@@ -68,10 +71,20 @@ export default function Board() {
   if (agencies.isLoading) return <Loading />;
   const ws = workers.data ?? [];
   const count = { all: ws.length, submitted: ws.filter((w) => w.police_status !== 'pending').length, approved: ws.filter((w) => w.police_status === 'approved').length, face: ws.filter((w) => w.has_face).length, present: todayRows.filter((r) => r.day).length };
-  const rows = (sheet.data ?? []).filter((r) => r.days.length || ws.some((w) => w.id === r.worker.id));
+  const allRows = (sheet.data ?? []).filter((r) => r.days.length || ws.some((w) => w.id === r.worker.id));
+  const typesInSheet = [...new Set(allRows.map((r) => r.worker.work_type).filter(Boolean))] as string[];
+  const rows = allRows.filter((r) => {
+    const s = tq.trim().toLowerCase();
+    if (s && !`${r.worker.name} ${r.worker.code} ${(r.worker as any).device_pin ?? ''}`.toLowerCase().includes(s)) return false;
+    if (tType && r.worker.work_type !== tType) return false;
+    if (tShow === 'present' && !r.days.length) return false;
+    if (tShow === 'absent' && r.days.length) return false;
+    if (tShow === 'missing' && !r.days.some((d) => d.missingOut)) return false;
+    return true;
+  });
   const refresh = () => qc.invalidateQueries();
-  const exportSheet = () => downloadCsv(`timesheet-${sel?.name ?? ''}-${from}-${to}.csv`, rows.map((r) => ({ code: r.worker.code, name: r.worker.name, ...Object.fromEntries(r.days.map((d) => [d.date, `${d.first ?? ''}-${d.last ?? ''} (${d.hours}h)`])), days: r.total.days, hours: r.total.hours })) as any,
-    [{ key: 'code', label: 'Code' }, { key: 'name', label: 'Name' }, ...Array.from({ length: span }, (_, i) => addDays(from, i)).map((d) => ({ key: d, label: fmtDate(d) })), { key: 'days', label: 'Days' }, { key: 'hours', label: 'Hours' }]);
+  const exportSheet = () => downloadCsv(`timesheet-${sel?.name ?? ''}-${from}-${to}.csv`, rows.map((r) => ({ device_pin: (r.worker as any).device_pin ?? '', code: r.worker.code, name: r.worker.name, work: r.worker.work_type ?? '', ...Object.fromEntries(r.days.map((d) => [d.date, `${d.first ?? ''}-${d.last ?? ''} (${d.hours}h)`])), days: r.total.days, hours: r.total.hours })) as any,
+    [{ key: 'device_pin', label: 'Device ID' }, { key: 'code', label: 'Code' }, { key: 'name', label: 'Name' }, { key: 'work', label: 'Work' }, ...Array.from({ length: span }, (_, i) => addDays(from, i)).map((d) => ({ key: d, label: fmtDate(d) })), { key: 'days', label: 'Days' }, { key: 'hours', label: 'Hours' }]);
 
   const steps: [string, number, string][] = [
     ['Workers', count.all, 'bg-brand-600 text-white'],
@@ -82,9 +95,10 @@ export default function Board() {
   ];
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
+    <div className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)] print:block">
+      <style>{'@media print { @page { size: A4 landscape; margin: 8mm } }'}</style>
       {/* ---------- agencies ---------- */}
-      <aside className="flex flex-col rounded-2xl bg-white p-3 shadow-fluent lg:sticky lg:top-14 lg:h-[calc(100vh-4.5rem)]">
+      <aside className="flex flex-col rounded-2xl bg-white p-3 shadow-fluent lg:sticky lg:top-14 lg:h-[calc(100vh-4.5rem)] print:hidden">
         <div className="mb-2 flex items-center justify-between px-1">
           <h2 className="text-lg font-bold">Agencies</h2>
           {isAdmin && <button className="rounded-full p-1.5 text-brand-700 hover:bg-brand-50" onClick={() => setEdit({ ...AGENCY_BLANK })} aria-label="New agency"><Plus className="h-4 w-4" /></button>}
@@ -127,12 +141,12 @@ export default function Board() {
       {sel && (
         <section className="min-w-0 space-y-4">
           {/* ---------- header ---------- */}
-          <div className="rounded-2xl bg-gradient-to-br from-brand-50 to-white p-4 shadow-fluent">
+          <div className="rounded-2xl bg-gradient-to-br from-brand-50 to-white p-4 shadow-fluent print:hidden">
             <div className="mb-4 flex flex-wrap gap-1.5">
               <ToolBtn icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={refresh}>Refresh</ToolBtn>
               {can('write') && <ToolBtn icon={<Plus className="h-3.5 w-3.5" />} to="/workers/new">New worker</ToolBtn>}
               <ToolBtn icon={<Download className="h-3.5 w-3.5" />} onClick={exportSheet}>Export timesheet</ToolBtn>
-              <ToolBtn icon={<Printer className="h-3.5 w-3.5" />} onClick={() => window.print()}>Print</ToolBtn>
+              <ToolBtn icon={<Printer className="h-3.5 w-3.5" />} onClick={() => { setTab('timesheet'); setTimeout(() => window.print(), 150); }}>Print timesheet</ToolBtn>
               {isAdmin && sel.id !== 'none' && <ToolBtn icon={<IndianRupee className="h-3.5 w-3.5" />} to={`/payouts/statement${qs({ from, to, site_id: siteId, agency_id: sel.id })}`}>Bill</ToolBtn>}
               {isAdmin && sel.id !== 'none' && <ToolBtn icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEdit({ ...AGENCY_BLANK, ...Object.fromEntries(Object.entries(sel).map(([k, v]) => [k, v ?? (k === 'license_file' ? null : '')])), work_type_ids: sel.work_types.map((t) => t.id) })}>Edit</ToolBtn>}
             </div>
@@ -167,20 +181,31 @@ export default function Board() {
 
           {/* ---------- body ---------- */}
           {tab === 'timesheet' && (
-            <div className="rounded-2xl bg-white p-4 shadow-fluent">
+            <div className="rounded-2xl bg-white p-4 shadow-fluent print:p-0 print:shadow-none">
+              <div className="mb-1 hidden print:block"><div className="text-lg font-bold">{sel.name}</div><div className="text-xs text-slate-600">{[sel.contact_person, sel.mobile].filter(Boolean).join(' · ')}</div></div>
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 <h3 className="mr-auto text-base font-bold">Timesheet <span className="text-sm font-normal text-slate-500">{fmtDate(from)} – {fmtDate(to)}</span></h3>
-                <button className="rounded-full p-1.5 ring-1 ring-slate-200 hover:bg-slate-50" onClick={() => setFrom(addDays(from, -span))} aria-label="Previous"><ChevronLeft className="h-4 w-4" /></button>
-                <button className="rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-slate-200 hover:bg-slate-50" onClick={() => setFrom(span === 7 ? weekStart(today) : addDays(today, -(span - 1)))}>Today</button>
-                <button className="rounded-full p-1.5 ring-1 ring-slate-200 hover:bg-slate-50" onClick={() => setFrom(addDays(from, span))} aria-label="Next"><ChevronRight className="h-4 w-4" /></button>
-                <select className="rounded-full border border-slate-200 px-3 py-1 text-xs" value={span} onChange={(e) => { const n = Number(e.target.value) as 7 | 14 | 31; setSpan(n); if (n === 31) setFrom(`${today.slice(0, 8)}01`); }}>
+                <button className="rounded-full p-1.5 ring-1 ring-slate-200 hover:bg-slate-50 print:hidden" onClick={() => setFrom(addDays(from, -span))} aria-label="Previous"><ChevronLeft className="h-4 w-4" /></button>
+                <button className="rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-slate-200 hover:bg-slate-50 print:hidden" onClick={() => setFrom(span === 7 ? weekStart(today) : addDays(today, -(span - 1)))}>Today</button>
+                <button className="rounded-full p-1.5 ring-1 ring-slate-200 hover:bg-slate-50 print:hidden" onClick={() => setFrom(addDays(from, span))} aria-label="Next"><ChevronRight className="h-4 w-4" /></button>
+                <select className="rounded-full border border-slate-200 px-3 py-1 text-xs print:hidden" value={span} onChange={(e) => { const n = Number(e.target.value) as 7 | 14 | 31; setSpan(n); if (n === 31) setFrom(`${today.slice(0, 8)}01`); }}>
                   <option value={7}>Week</option><option value={14}>2 weeks</option><option value={31}>Month</option>
                 </select>
+              </div>
+              <div className="mb-3 flex flex-wrap items-center gap-2 print:hidden">
+                <label className="flex min-w-[200px] flex-1 items-center gap-2 rounded-full border border-slate-200 px-3 py-1.5 text-sm"><Search className="h-4 w-4 text-slate-400" /><input className="w-full bg-transparent outline-none" placeholder="Name, code or device ID" value={tq} onChange={(e) => setTq(e.target.value)} /></label>
+                {typesInSheet.length > 1 && <select className="rounded-full border border-slate-200 px-3 py-1.5 text-xs" value={tType} onChange={(e) => setTType(e.target.value)}><option value="">All work types</option>{typesInSheet.map((t) => <option key={t}>{t}</option>)}</select>}
+                <div className="inline-flex gap-1 rounded-full bg-slate-100 p-1">
+                  {([['all', 'All'], ['present', 'Came'], ['missing', 'OUT missing'], ['absent', 'Absent all period']] as const).map(([v, l]) => (
+                    <button key={v} onClick={() => setTShow(v)} className={cx('rounded-full px-3 py-1 text-xs font-semibold', tShow === v ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-600')}>{l}</button>
+                  ))}
+                </div>
+                <span className="text-xs text-slate-500">{rows.length} of {allRows.length}</span>
               </div>
               {sheet.isLoading ? <Loading /> : !rows.length ? <Empty title="No workers / attendance in this period" /> : (
                 <Timesheet rows={rows} from={from} to={to} onCell={can('write') ? (w, date) => setFix({ w, date }) : undefined} />
               )}
-              <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-slate-500">
+              <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-slate-500 print:hidden">
                 <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded bg-emerald-200" /> IN → OUT</span>
                 <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded bg-amber-200" /> OUT missing (tap to fix)</span>
                 <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded bg-brand-200" /> Hours set by hand</span>
@@ -189,7 +214,7 @@ export default function Board() {
           )}
 
           {tab === 'workers' && (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 print:hidden">
               {ws.map((w) => (
                 <button key={w.id} onClick={() => nav(`/workers/${w.id}`)} className="flex items-center gap-3 rounded-xl bg-white p-3 text-left shadow-fluent hover:shadow-fluent8">
                   <Avatar name={w.name} file={w.photo_file} size={42} />
@@ -208,7 +233,7 @@ export default function Board() {
           )}
 
           {/* ---------- today + charts ---------- */}
-          <div className={cx('grid gap-4 xl:grid-cols-[1fr_320px]', tab === 'today' ? '' : 'hidden lg:grid')}>
+          <div className={cx('grid gap-4 xl:grid-cols-[1fr_320px] print:hidden', tab === 'today' ? '' : 'hidden lg:grid')}>
             <div className="overflow-x-auto rounded-2xl bg-white p-4 shadow-fluent">
               <h3 className="mb-2 text-base font-bold">Today's activity <span className="text-sm font-normal text-slate-500">{fmtDate(today, true)}</span></h3>
               <table className="w-full text-sm">
