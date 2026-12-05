@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Cpu, Download, Upload, Users } from 'lucide-react';
+import { Cpu, Download, Users } from 'lucide-react';
 import { api, useSave } from '@/lib/api';
 import { useSites } from '@/lib/hooks';
 import { Badge, Empty, Field, Loading, Modal, PageHeader } from '@/components/ui';
@@ -46,7 +46,6 @@ export default function Devices() {
               <div className="mt-3 flex flex-wrap gap-2">
                 <button className="btn-secondary btn-sm" onClick={() => save.mutate({ method: 'post', url: `/api/devices/${d.id}/command`, body: { kind: 'pull_logs' } })}><Download className="h-3.5 w-3.5" /> Pull old logs</button>
                 <button className="btn-secondary btn-sm" onClick={() => save.mutate({ method: 'post', url: `/api/devices/${d.id}/command`, body: { kind: 'pull_users' } })}><Users className="h-3.5 w-3.5" /> Read user list</button>
-                <button className="btn-secondary btn-sm" disabled={!d.site_id} onClick={() => save.mutate({ method: 'post', url: `/api/devices/${d.id}/command`, body: { kind: 'push_names' } })}><Upload className="h-3.5 w-3.5" /> Send worker names</button>
                 <button className="btn-ghost btn-sm" onClick={() => setUsers(d)}>Users on device</button>
               </div>
             </div>
@@ -63,12 +62,31 @@ export default function Devices() {
 
 function DeviceUsers({ device, onClose }: { device: any; onClose: () => void }) {
   const { data } = useQuery({ queryKey: ['device-users', device.id], queryFn: () => api.get<any[]>(`/api/devices/${device.id}/users`) });
+  const save = useSave({ invalidate: ['device-users', 'devices'] });
+  const role = (u: any, admin: boolean) => {
+    if (admin && !confirm(`Make ID ${u.pin} (${u.name || 'no name'}) Super Admin on ${device.name || device.serial_no}? An admin can open the machine menu and change settings.`)) return;
+    save.mutate({ method: 'post', url: `/api/devices/${device.id}/users/${encodeURIComponent(u.pin)}/role`, body: { admin } });
+  };
+  const admins = (data ?? []).filter((u) => Number(u.pri) > 0).length;
   return (
     <Modal open onClose={onClose} title={`Users on ${device.name || device.serial_no}`} size="lg">
       {!data ? <Loading /> : !data.length ? <p className="text-sm text-slate-500">No list yet. Tap “Read user list” and wait a minute.</p> : (
-        <table className="w-full text-sm"><thead><tr><th className="th">ID</th><th className="th">Name on device</th><th className="th">Worker</th></tr></thead>
-          <tbody>{data.map((u) => <tr key={u.pin}><td className="td">{u.pin}</td><td className="td">{u.name}</td><td className="td">{u.worker_name ? `${u.worker_name} (${u.worker_code})` : <span className="text-amber-700">not linked</span>}</td></tr>)}</tbody>
-        </table>
+        <>
+          <p className={admins ? 'mb-2 text-xs text-slate-500' : 'mb-2 rounded bg-red-50 px-3 py-2 text-xs font-semibold text-red-700'}>{admins ? `${admins} admin(s) on this machine.` : 'No admin on this machine — anyone can open its menu. Make one trusted ID Super Admin.'}</p>
+          <table className="w-full text-sm"><thead><tr><th className="th">ID</th><th className="th">Name on machine</th><th className="th">Worker</th><th className="th">Role</th><th className="th" /></tr></thead>
+            <tbody>{data.map((u) => {
+              const isAdmin = Number(u.pri) > 0;
+              return (
+                <tr key={u.pin}>
+                  <td className="td font-semibold">{u.pin}</td><td className="td">{u.name}</td>
+                  <td className="td">{u.worker_name ? `${u.worker_name} (${u.worker_code})` : <span className="text-amber-700">not linked</span>}</td>
+                  <td className="td">{u.pri == null ? <span className="text-slate-400">?</span> : isAdmin ? <Badge className="!bg-red-50 !text-red-700">Admin</Badge> : 'User'}</td>
+                  <td className="td text-right">{isAdmin ? <button className="btn-ghost btn-sm" onClick={() => role(u, false)}>Make normal</button> : <button className="btn-secondary btn-sm" onClick={() => role(u, true)}>Make admin</button>}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        </>
       )}
     </Modal>
   );

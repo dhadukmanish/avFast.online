@@ -34,8 +34,8 @@ export function parseAttLog(body: string): AttLog[] {
 }
 
 /** "USER PIN=12\tName=Ramesh..." lines → users. Other OPERLOG lines are ignored. */
-export function parseUsers(body: string): { pin: string; name: string }[] {
-  const out: { pin: string; name: string }[] = [];
+export function parseUsers(body: string): { pin: string; name: string; pri: number | null }[] {
+  const out: { pin: string; name: string; pri: number | null }[] = [];
   for (const raw of body.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line.startsWith('USER ')) continue;
@@ -44,7 +44,7 @@ export function parseUsers(body: string): { pin: string; name: string }[] {
       const i = part.indexOf('=');
       if (i > 0) kv[part.slice(0, i).trim()] = part.slice(i + 1).trim();
     }
-    if (kv.PIN) out.push({ pin: kv.PIN, name: kv.Name ?? '' });
+    if (kv.PIN) out.push({ pin: kv.PIN, name: kv.Name ?? '', pri: kv.Pri !== undefined && kv.Pri !== '' ? Number(kv.Pri) : null });
   }
   return out;
 }
@@ -64,6 +64,7 @@ export function parseCmdResults(body: string): { id: number; ret: number }[] {
 export const admsCmd = {
   queryAttLog: (from: string, to: string) => `DATA QUERY ATTLOG StartTime=${from} 00:00:00\tEndTime=${to} 23:59:59`,
   queryUsers: () => 'DATA QUERY USERINFO',
-  setUser: (pin: string, name: string) => `DATA UPDATE USERINFO PIN=${pin}\tName=${name.replace(/[\t\r\n]/g, ' ').slice(0, 24)}\tPri=0`,
+  /** pri must be the user's current privilege on that machine (0 = normal). Sending 0 for an admin removes the admin. */
+  setUser: (pin: string, name: string, pri = 0) => `DATA UPDATE USERINFO PIN=${pin}\tName=${name.replace(/[\t\r\n]/g, ' ').slice(0, 24)}\tPri=${pri}`,
   deleteUser: (pin: string) => `DATA DELETE USERINFO PIN=${pin}`,
 };

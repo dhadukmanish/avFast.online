@@ -56,7 +56,7 @@ test('ADMS ATTLOG parse, IST to UTC', () => {
 });
 
 test('ADMS users and command results', () => {
-  assert.deepEqual(parseUsers('USER PIN=5\tName=Ramesh K\tPri=0\nOPLOG 4\t0\t2026-12-01'), [{ pin: '5', name: 'Ramesh K' }]);
+  assert.deepEqual(parseUsers('USER PIN=5\tName=Ramesh K\tPri=0\nUSER PIN=1\tName=Boss\tPri=14\nOPLOG 4\t0\t2026-12-01'), [{ pin: '5', name: 'Ramesh K', pri: 0 }, { pin: '1', name: 'Boss', pri: 14 }]);
   assert.deepEqual(parseCmdResults('ID=3&Return=0&CMD=DATA\nID=4&Return=-1002&CMD=DATA'), [{ id: 3, ret: 0 }, { id: 4, ret: -1002 }]);
   assert.equal(admsCmd.setUser('5', 'A\tB'), 'DATA UPDATE USERINFO PIN=5\tName=A B\tPri=0');
 });

@@ -104,7 +104,12 @@ export default function WorkerView() {
         </div>
       )}
 
-      {isAdmin && <button className="btn-danger" onClick={() => setDel(true)}><Trash2 className="h-4 w-4" /> Delete…</button>}
+      {isAdmin && (
+        <div className="flex flex-wrap gap-2">
+          {w.device_pin && <button className="btn-secondary" disabled={save.isPending} onClick={() => save.mutate({ method: 'post', url: `/api/workers/${w.id}/send-to-machines` })}>Send name to machines (ID {w.device_pin})</button>}
+          <button className="btn-danger" onClick={() => setDel(true)}><Trash2 className="h-4 w-4" /> Delete…</button>
+        </div>
+      )}
 
       <FaceRegister workerId={w.id} open={face} onClose={() => setFace(false)} onDone={() => refetch()} />
       <Modal open={addDoc !== null} onClose={() => setAddDoc(null)} title="Add photo / document" footer={<>

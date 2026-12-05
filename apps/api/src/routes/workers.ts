@@ -7,6 +7,7 @@ import { assertSite, requireAdmin, siteScope } from '../lib/auth';
 import { badRequest, notFound } from '../lib/errors';
 import { clean, like, logActivity } from '../lib/util';
 import { fileField, saveDataUrl } from '../lib/files';
+import { queueDeleteUser, queueSetUser } from '../services/adms';
 
 const s = () => z.string().max(1000).optional().nullable();
 const d = () => z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable().or(z.literal(''));
@@ -37,7 +38,7 @@ async function loadWorker(req: FastifyRequest, id: string) {
 async function afterPinChange(workerId: string, pin: string | null, name: string, siteId: string | null) {
   if (!pin) return;
   await sql`update punches set worker_id = ${workerId} where worker_id is null and device_pin = ${pin} and site_id is not null`;
-  if (siteId) for (const dv of await sql`select id from devices where site_id = ${siteId} and is_active`) await sql`insert into device_commands (device_id, command) values (${dv.id}, ${admsCmd.setUser(pin, name)})`;
+  // Names are no longer sent to the machines automatically — admin uses "Send name to machines" per worker.
 }
 
 /** Queue "delete user" on every active machine (both machines carry the same IDs). Face/finger data on the machine is removed too. */
@@ -45,7 +46,7 @@ async function removeFromDevices(pins: (string | null)[]) {
   const list = pins.filter((p): p is string => !!p);
   if (!list.length) return 0;
   const devices = await sql`select id from devices where is_active`;
-  for (const d of devices) for (const pin of list) await sql`insert into device_commands (device_id, command) values (${d.id}, ${admsCmd.deleteUser(pin)})`;
+  for (const d of devices) for (const pin of list) await queueDeleteUser(d.id, pin); // admins on a machine are never deleted
   // Forget them in the machine user list too, so they do not show up again under Unlinked IDs.
   await sql`delete from device_users where pin in ${sql(list)}`;
   return devices.length;
@@ -138,6 +139,21 @@ export default async function workerRoutes(app: FastifyInstance) {
   app.post('/api/workers/bulk-delete', async (req) => {
     const b = parse(z.object({ ids: z.array(z.string().uuid()).min(1).max(1000), mode: z.enum(['device', 'both']) }), req.body);
     return deleteWorkers(req, b.ids, b.mode);
+  });
+
+  /** Admin: send this worker's name to the machines of their site (never touches an admin ID on a machine). */
+  app.post('/api/workers/:id/send-to-machines', async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    requireAdmin(req);
+    const w = await loadWorker(req, req.params.id);
+    if (!w.device_pin) throw badRequest('This worker has no device ID');
+    if (!w.site_id) throw badRequest('This worker has no site');
+    const devs = await sql`select id, serial_no, users_read_at from devices where site_id = ${w.site_id} and is_active`;
+    if (!devs.length) throw badRequest('No attendance machine is set for this site');
+    const sent: string[] = [];
+    const skipped: string[] = [];
+    for (const d of devs) (await queueSetUser(d.id, w.device_pin, w.name) ? sent : skipped).push(d.serial_no);
+    if (!sent.length) throw badRequest(`Not sent: ID ${w.device_pin} is an admin on the machine, or "Read user list" was not done yet (Devices page)`);
+    return { message: `Name sent to ${sent.length} machine(s)${skipped.length ? ` · skipped ${skipped.join(', ')} (admin there or user list not read)` : ''}` };
   });
 
   /** Remove the worker's ID (and face) from the attendance machines; the worker stays in the app. */

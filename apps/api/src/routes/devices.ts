@@ -2,10 +2,11 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { admsCmd, parseCmdResults } from '@afb/shared';
 import { sql } from '../db';
-import { adoptDevicePunches, ingestAttLog, ingestUsers } from '../services/adms';
+import { adoptDevicePunches, ingestAttLog, ingestUsers, queueSetUser } from '../services/adms';
 import { parse } from '../lib/validate';
 import { requireAdmin } from '../lib/auth';
-import { notFound } from '../lib/errors';
+import { logActivity } from '../lib/util';
+import { badRequest, notFound } from '../lib/errors';
 
 /** Admin screens for the eSSL devices. */
 export async function deviceRoutes(app: FastifyInstance) {
@@ -35,19 +36,31 @@ export async function deviceRoutes(app: FastifyInstance) {
 
   app.get('/api/devices/:id/commands', async (req: FastifyRequest<{ Params: { id: string } }>) => sql`select * from device_commands where device_id = ${req.params.id} order by id desc limit 50`);
   app.get('/api/devices/:id/users', async (req: FastifyRequest<{ Params: { id: string } }>) => sql`
-    select du.pin, du.name, du.seen_at, w.id as worker_id, w.name as worker_name, w.code as worker_code
+    select du.pin, du.name, du.pri, du.seen_at, w.id as worker_id, w.name as worker_name, w.code as worker_code
     from device_users du left join workers w on w.device_pin = du.pin and w.status = 'active' where du.device_id = ${req.params.id} order by length(du.pin), du.pin`);
+
+  /** Make a machine user admin (Super Admin) or a normal user. Keeps the name the machine has. */
+  app.post('/api/devices/:id/users/:pin/role', async (req: FastifyRequest<{ Params: { id: string; pin: string } }>) => {
+    requireAdmin(req);
+    const b = parse(z.object({ admin: z.boolean() }), req.body);
+    const [u] = await sql`select du.pin, du.name, d.serial_no from device_users du join devices d on d.id = du.device_id where du.device_id = ${req.params.id} and du.pin = ${req.params.pin}`;
+    if (!u) throw notFound('This ID is not in the machine user list. Tap "Read user list" first.');
+    const pri = b.admin ? 14 : 0;
+    await sql`insert into device_commands (device_id, command) values (${req.params.id}, ${admsCmd.setUser(u.pin, u.name ?? '', pri)})`;
+    await sql`update device_users set pri = ${pri} where device_id = ${req.params.id} and pin = ${u.pin}`;
+    await logActivity(req.auth.id, 'device.user_role', `${u.serial_no} ID ${u.pin} -> ${b.admin ? 'admin' : 'normal'}`);
+    return { message: `ID ${u.pin} will become ${b.admin ? 'Super Admin' : 'a normal user'} on ${u.serial_no} within a minute` };
+  });
 
   /** Queue: pull old logs, read user list, or send all worker names of the site to the device. */
   app.post('/api/devices/:id/command', async (req: FastifyRequest<{ Params: { id: string } }>) => {
     requireAdmin(req);
-    const b = parse(z.object({ kind: z.enum(['pull_logs', 'pull_users', 'push_names']), from: z.string().optional(), to: z.string().optional() }), req.body);
+    const b = parse(z.object({ kind: z.enum(['pull_logs', 'pull_users']), from: z.string().optional(), to: z.string().optional() }), req.body);
     const [d] = await sql`select * from devices where id = ${req.params.id}`;
     if (!d) throw notFound();
     const cmds: string[] = [];
     if (b.kind === 'pull_logs') cmds.push(admsCmd.queryAttLog(b.from ?? '2020-01-01', b.to ?? '2099-12-31'));
     if (b.kind === 'pull_users') cmds.push(admsCmd.queryUsers());
-    if (b.kind === 'push_names' && d.site_id) for (const w of await sql`select device_pin, name from workers where site_id = ${d.site_id} and status = 'active' and device_pin is not null`) cmds.push(admsCmd.setUser(w.device_pin, w.name));
     for (const c of cmds) await sql`insert into device_commands (device_id, command) values (${d.id}, ${c})`;
     return { message: `${cmds.length} command(s) queued. The device picks them up within a minute.` };
   });
