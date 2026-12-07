@@ -20,6 +20,8 @@ export default function Workers() {
   const [sel, setSel] = useState<string[]>([]);
   const [bulk, setBulk] = useState(false);
   const [del, setDel] = useState(false);
+  const [sendRes, setSendRes] = useState<{ message: string; sent: string[]; skipped: { name: string; reason: string }[] } | null>(null);
+  const send = useSave({ invalidate: ['workers', 'devices'] });
   const { data, isLoading } = useWorkers({ site_id: siteId || undefined, agency_id: agency || undefined, status });
   const agencies = useAgencies().data ?? [];
   const can = useCan();
@@ -41,6 +43,7 @@ export default function Workers() {
     ...(isAdmin ? [{ key: 'rate', header: 'Rate', sort: (w: any) => Number(w.rate), cell: (w: any) => (Number(w.rate) ? `₹${Number(w.rate)}/${w.rate_type === 'day' ? 'day' : 'hr'}` : <span className="text-slate-400">—</span>), className: 'text-right tabular-nums', headClassName: 'text-right' }] : []),
     { key: 'pay', header: 'Paid to', sort: (w) => w.pay_to, cell: (w) => <span className="text-xs">{w.pay_to === 'agency' ? 'Agency' : 'Worker'}</span> },
     { key: 'police', header: 'Police', sort: (w) => w.police_status, cell: (w) => <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', POLICE[w.police_status])}>{w.police_status}</span> },
+    { key: 'machine', header: 'Machine', sort: (w) => w.on_machines ?? 0, cell: (w) => (!w.device_pin ? <span className="text-slate-300">—</span> : w.on_machines ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">On {w.on_machines}</span> : <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Not on machine</span>) },
     { key: 'face', header: 'Face', sort: (w) => (w.has_face ? 1 : 0), cell: (w) => (w.has_face ? <ScanFace className="h-4 w-4 text-brand-600" /> : <span className="text-slate-300">—</span>) },
   ];
 
@@ -66,6 +69,7 @@ export default function Workers() {
         <div className="sticky top-12 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-brand-600 px-3 py-2 text-white shadow-fluent8">
           <span className="text-sm font-semibold">{sel.length} selected</span>
           <button className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand-700" onClick={() => setBulk(true)}>Assign agency / work / rate…</button>
+          {isAdmin && <button className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand-700 disabled:opacity-60" disabled={send.isPending} onClick={() => confirm(`Send ${sel.length} worker(s) (ID + name) to the attendance machines of their site?`) && send.mutate({ method: 'post', url: '/api/workers/send-to-machines', body: { ids: sel } }, { onSuccess: (r: any) => { setSendRes(r); setSel([]); } })}>{send.isPending ? 'Sending…' : 'Send to machines'}</button>}
           {isAdmin && <button className="rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700" onClick={() => setDel(true)}>Delete…</button>}
           <button className="ml-auto rounded-full p-1 hover:bg-white/20" onClick={() => setSel([])} aria-label="Clear selection"><X className="h-4 w-4" /></button>
         </div>
@@ -75,6 +79,18 @@ export default function Workers() {
         <DataTable rows={list} columns={columns} selected={can('write') ? sel : undefined} onSelect={can('write') ? setSel : undefined}
           initialSort={{ key: 'pin', dir: 'asc' }} onRowClick={(w) => nav(`/workers/${w.id}`)}
           empty={<Empty icon={<HardHat className="h-10 w-10" />} title="No workers" text="Add workers, or use Attendance → Unlinked IDs → Add all as workers." />} />
+      )}
+      {sendRes && (
+        <Modal open onClose={() => setSendRes(null)} title="Sent to machines" footer={<button className="btn-primary" onClick={() => setSendRes(null)}>OK</button>}>
+          <p className="mb-2 text-sm font-semibold">{sendRes.message}</p>
+          <p className="mb-3 text-xs text-slate-600">The machines take it within a minute. Then on each machine: Menu → User Mgt → find the ID → enroll Face. Tap “Read user list” on Devices later to see “On 2” here.</p>
+          {sendRes.skipped.length > 0 && (
+            <div className="max-h-60 overflow-y-auto rounded border border-amber-200 bg-amber-50 p-2 text-xs">
+              <div className="mb-1 font-semibold text-amber-900">Not sent:</div>
+              {sendRes.skipped.map((s, i) => <div key={i}>{s.name} — {s.reason}</div>)}
+            </div>
+          )}
+        </Modal>
       )}
       {del && <DeleteWorkers ids={sel} label={`${sel.length} worker(s)`} onClose={() => setDel(false)} onDone={() => setSel([])} />}
       {bulk && <BulkEdit ids={sel} onClose={() => setBulk(false)} onDone={() => { setBulk(false); setSel([]); }} />}

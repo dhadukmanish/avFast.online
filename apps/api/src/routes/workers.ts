@@ -7,7 +7,7 @@ import { assertSite, requireAdmin, siteScope } from '../lib/auth';
 import { badRequest, notFound } from '../lib/errors';
 import { clean, like, logActivity } from '../lib/util';
 import { fileField, saveDataUrl } from '../lib/files';
-import { queueDeleteUser, queueSetUser } from '../services/adms';
+import { queueDeleteUser, queueSetUser, trySetUser } from '../services/adms';
 
 const s = () => z.string().max(1000).optional().nullable();
 const d = () => z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable().or(z.literal(''));
@@ -57,7 +57,9 @@ export default async function workerRoutes(app: FastifyInstance) {
     const { q, site_id, agency_id, status = 'active', police_status } = req.query;
     const scope = siteScope(req, site_id);
     return sql`select w.id, w.code, w.name, w.mobile, w.device_pin, w.photo_file, w.status, w.police_status, w.rate_type, w.rate, w.pay_to, w.site_id, w.agency_id, w.work_type_id, w.joined_on,
-        (w.face_descriptor is not null) as has_face, s.name as site_name, a.name as agency_name, t.name as work_type
+        (w.face_descriptor is not null) as has_face,
+        (select count(distinct du.device_id)::int from device_users du join devices d on d.id = du.device_id where d.is_active and du.pin = w.device_pin) as on_machines,
+        s.name as site_name, a.name as agency_name, t.name as work_type
       from workers w left join sites s on s.id = w.site_id left join agencies a on a.id = w.agency_id left join work_types t on t.id = w.work_type_id
       where true ${status !== 'all' ? sql`and w.status = ${status}` : sql``}
       ${inList('w.site_id', scope)}
@@ -154,6 +156,39 @@ export default async function workerRoutes(app: FastifyInstance) {
     for (const d of devs) (await queueSetUser(d.id, w.device_pin, w.name) ? sent : skipped).push(d.serial_no);
     if (!sent.length) throw badRequest(`Not sent: ID ${w.device_pin} is an admin on the machine, or "Read user list" was not done yet (Devices page)`);
     return { message: `Name sent to ${sent.length} machine(s)${skipped.length ? ` · skipped ${skipped.join(', ')} (admin there or user list not read)` : ''}` };
+  });
+
+  /**
+   * Admin: send many workers (ID + name) to the machines of their site — new IDs become normal users there,
+   * the face is then enrolled on the machine. Admin IDs on a machine are never touched. Returns what happened per worker.
+   */
+  app.post('/api/workers/send-to-machines', async (req) => {
+    requireAdmin(req);
+    const b = parse(z.object({ ids: z.array(z.string().uuid()).min(1).max(1000) }), req.body);
+    const ws = await sql`select id, code, name, device_pin, site_id from workers where id in ${sql(b.ids)} and status <> 'left' ${inList('site_id', req.auth.sites)} order by name`;
+    const devsBySite = new Map<string, any[]>();
+    let commands = 0;
+    const done: string[] = [];
+    const skipped: { name: string; reason: string }[] = [];
+    for (const w of ws) {
+      if (!w.device_pin) { skipped.push({ name: `${w.name} (${w.code})`, reason: 'no Device ID' }); continue; }
+      if (!w.site_id) { skipped.push({ name: `${w.name} (${w.code})`, reason: 'no site' }); continue; }
+      if (!devsBySite.has(w.site_id)) devsBySite.set(w.site_id, await sql`select id, serial_no from devices where site_id = ${w.site_id} and is_active`);
+      const devs = devsBySite.get(w.site_id)!;
+      if (!devs.length) { skipped.push({ name: `${w.name} (ID ${w.device_pin})`, reason: 'no machine for this site' }); continue; }
+      const bad: string[] = [];
+      let ok = 0;
+      for (const d of devs) {
+        const r = await trySetUser(d.id, w.device_pin, w.name);
+        if (r === 'sent') ok++;
+        else bad.push(`${d.serial_no}: ${r === 'admin' ? 'admin ID there' : 'Read user list first'}`);
+      }
+      commands += ok;
+      if (ok) done.push(`${w.name} (ID ${w.device_pin})`);
+      if (bad.length) skipped.push({ name: `${w.name} (ID ${w.device_pin})`, reason: bad.join('; ') });
+    }
+    await logActivity(req.auth.id, 'worker.send_to_machines', `${done.length} sent, ${skipped.length} skipped: ${done.join(', ')}`.slice(0, 480));
+    return { message: `${done.length} worker(s) sent to the machines (${commands} command(s))${skipped.length ? ` · ${skipped.length} skipped` : ''}`, sent: done, skipped };
   });
 
   /** Remove the worker's ID (and face) from the attendance machines; the worker stays in the app. */

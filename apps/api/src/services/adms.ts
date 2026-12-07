@@ -45,12 +45,17 @@ export async function adoptDevicePunches(deviceId: string, siteId: string) {
  * Returns true when queued.
  */
 export async function queueSetUser(deviceId: string, pin: string, name: string): Promise<boolean> {
+  return (await trySetUser(deviceId, pin, name)) === 'sent';
+}
+
+/** Same as queueSetUser, but says why it was not sent: 'sent' | 'list_not_read' | 'admin'. */
+export async function trySetUser(deviceId: string, pin: string, name: string): Promise<'sent' | 'list_not_read' | 'admin'> {
   const [dev] = await sql`select users_read_at from devices where id = ${deviceId}`;
-  if (!dev?.users_read_at) return false;
+  if (!dev?.users_read_at) return 'list_not_read';
   const [u] = await sql`select pri from device_users where device_id = ${deviceId} and pin = ${pin}`;
-  if (u && (u.pri === null || Number(u.pri) > 0)) return false;
+  if (u && (u.pri === null || Number(u.pri) > 0)) return 'admin';
   await sql`insert into device_commands (device_id, command) values (${deviceId}, ${admsCmd.setUser(pin, name, 0)})`;
-  return true;
+  return 'sent';
 }
 
 /** Queue "delete user" for an ID on one machine unless it is (or may be) an admin there. Returns true when queued. */
