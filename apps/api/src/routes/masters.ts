@@ -94,7 +94,8 @@ export default async function masterRoutes(app: FastifyInstance) {
     const q = req.query.q?.trim();
     return sql`select a.*,
         coalesce((select json_agg(json_build_object('id', t.id, 'name', t.name) order by t.name) from agency_work_types awt join work_types t on t.id = awt.work_type_id where awt.agency_id = a.id), '[]') as work_types,
-        (select count(*)::int from workers w where w.agency_id = a.id and w.status = 'active' ${inList('w.site_id', req.auth.sites)}) as workers
+        (select count(*)::int from workers w where w.agency_id = a.id and w.status = 'active' ${inList('w.site_id', req.auth.sites)}) as workers,
+        coalesce((select json_agg(json_build_object('id', r.id, 'site_id', r.site_id, 'name', r.name, 'basis', r.basis, 'unit', r.unit, 'rate', r.rate::float, 'total_qty', r.total_qty::float, 'source', r.source) order by r.sort) from agency_rates r where r.agency_id = a.id and r.is_active), '[]') as rates
       from agencies a where true ${q ? sql`and a.name ilike ${like(q)}` : sql``} ${req.query.all ? sql`` : sql`and a.is_active`}
       order by a.name`;
   });

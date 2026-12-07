@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Building2, CalendarCheck, ClipboardList, ChevronDown, Cpu, FileText, HardHat, Home, IndianRupee, KeyRound, LayoutGrid, LogOut, Menu, ScanFace, Settings2, Shield, UserCog, Users, Wallet, X } from 'lucide-react';
+import { BookOpenCheck, Building2, Calculator, CalendarCheck, ClipboardList, ChevronDown, Cpu, FileText, HardHat, Home, IndianRupee, KeyRound, LayoutGrid, LogOut, Menu, ScanFace, Settings2, Shield, UserCog, Users, Wallet, X } from 'lucide-react';
 import { ROLE_NAMES } from '@afb/shared';
 import { useAuth, useSite } from '@/lib/store';
 import { queryClient } from '@/lib/api';
@@ -15,6 +15,7 @@ const NAV: { section: string; items: Item[] }[] = [
       { to: '/punch', label: 'Face attendance', icon: <ScanFace className="h-4 w-4" />, write: true },
       { to: '/board', label: 'Agency board', icon: <ClipboardList className="h-4 w-4" /> },
       { to: '/attendance', label: 'Attendance', icon: <CalendarCheck className="h-4 w-4" /> },
+      { to: '/diary', label: 'Site diary', icon: <BookOpenCheck className="h-4 w-4" /> },
       { to: '/workers', label: 'Workers', icon: <HardHat className="h-4 w-4" /> },
       { to: '/police', label: 'Police verification', icon: <Shield className="h-4 w-4" /> },
     ],
@@ -22,6 +23,7 @@ const NAV: { section: string; items: Item[] }[] = [
   {
     section: 'Money',
     items: [
+      { to: '/hisab', label: 'Agency hisab / khata', icon: <Calculator className="h-4 w-4" />, admin: true },
       { to: '/payouts', label: 'Payouts', icon: <IndianRupee className="h-4 w-4" />, admin: true },
       { to: '/ledger', label: 'Advances / Bills / Paid', icon: <Wallet className="h-4 w-4" />, admin: true },
     ],
@@ -44,7 +46,7 @@ const NAV: { section: string; items: Item[] }[] = [
   },
 ];
 const TITLES: [RegExp, string][] = [
-  [/^\/$/, 'Dashboard'], [/^\/punch/, 'Face attendance'], [/^\/attendance/, 'Attendance'], [/^\/board/, 'Agency board'], [/^\/workers\/new/, 'New worker'], [/^\/workers\/[^/]+\/edit/, 'Edit worker'],
+  [/^\/$/, 'Dashboard'], [/^\/punch/, 'Face attendance'], [/^\/attendance/, 'Attendance'], [/^\/board/, 'Agency board'], [/^\/diary/, 'Site diary'], [/^\/hisab/, 'Agency hisab'], [/^\/workers\/new/, 'New worker'], [/^\/workers\/[^/]+\/edit/, 'Edit worker'],
   [/^\/workers\/./, 'Worker'], [/^\/workers/, 'Workers'], [/^\/police/, 'Police verification'], [/^\/payouts\/statement/, 'Statement'], [/^\/payouts/, 'Payouts'], [/^\/ledger/, 'Advances / Bills / Paid'],
   [/^\/agencies/, 'Agencies'], [/^\/sites/, 'Sites'], [/^\/masters/, 'Masters'], [/^\/devices/, 'Devices'], [/^\/users/, 'Users'], [/^\/settings/, 'Settings'], [/^\/account/, 'Account'],
 ];
@@ -176,7 +178,7 @@ export function AppLayout() {
               Punch
             </NavLink>
           ) : item('/police', 'Police', <FileText className="h-5 w-5" />)}
-          {item('/workers', 'Workers', <HardHat className="h-5 w-5" />)}
+          {role === 'admin' ? item('/workers', 'Workers', <HardHat className="h-5 w-5" />) : item('/diary', 'Diary', <BookOpenCheck className="h-5 w-5" />)}
           <button className="flex flex-1 flex-col items-center gap-0.5 py-2 text-[10.5px] font-medium text-slate-500" onClick={() => setDrawer(true)}><Menu className="h-5 w-5" />More</button>
         </nav>
       )}

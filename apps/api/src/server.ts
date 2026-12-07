@@ -12,6 +12,7 @@ import attendanceRoutes from './routes/attendance';
 import { deviceRoutes, iclockRoutes } from './routes/devices';
 import moneyRoutes from './routes/money';
 import dashboardRoutes from './routes/dashboard';
+import hisabRoutes from './routes/hisab';
 
 export async function buildApp() {
   const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' }, bodyLimit: 12 * 1024 * 1024, trustProxy: true });
@@ -27,6 +28,7 @@ export async function buildApp() {
   await app.register(deviceRoutes);
   await app.register(moneyRoutes);
   await app.register(dashboardRoutes);
+  await app.register(hisabRoutes);
   await app.register(iclockRoutes); // encapsulated: its catch-all text parser stays inside
   return app;
 }

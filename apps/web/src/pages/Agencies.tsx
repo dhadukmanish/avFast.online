@@ -1,8 +1,13 @@
 import { useState } from 'react';
+import { Trash2 } from 'lucide-react';
+import { api, errText } from '@/lib/api';
+import { toast } from '@/lib/store';
+import { useQueryClient } from '@tanstack/react-query';
+import { BASES, UNITS, basisShort, num, type RateLine } from '@/lib/payout';
 import { Link } from 'react-router-dom';
 import { Pencil, Plus, Users } from 'lucide-react';
 import { useSave } from '@/lib/api';
-import { useAgencies, useIsAdmin, useWorkTypes, type Agency } from '@/lib/hooks';
+import { useAgencies, useIsAdmin, useSites, useWorkTypes, type Agency } from '@/lib/hooks';
 import { ImagePick } from '@/components/Upload';
 import { Badge, Empty, Field, Loading, Modal, PageHeader, SearchBox, Spinner, Switch } from '@/components/ui';
 
@@ -14,7 +19,7 @@ export default function Agencies() {
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState<(typeof AGENCY_BLANK & { id?: string }) | null>(null);
   const list = (data ?? []).filter((a) => !q || a.name.toLowerCase().includes(q.toLowerCase()));
-  const open = (a?: Agency) => setEdit(a ? { ...AGENCY_BLANK, ...Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v ?? (k === 'license_file' ? null : '')])), work_type_ids: a.work_types.map((t) => t.id) } as any : { ...AGENCY_BLANK });
+  const open = (a?: Agency) => setEdit(a ? { ...AGENCY_BLANK, ...Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v ?? (k === 'license_file' ? null : '')])), work_type_ids: a.work_types.map((t) => t.id), rates: (a as any).rates ?? [] } as any : { ...AGENCY_BLANK, rates: [] } as any);
   return (
     <div>
       <PageHeader title="Agencies" subtitle="Labour contractors / recruitment agencies" actions={isAdmin && <button className="btn-primary" onClick={() => open()}><Plus className="h-4 w-4" /> Add agency</button>} />
@@ -26,6 +31,7 @@ export default function Agencies() {
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{a.name} {a.contract_type === 'lumpsum' && <Badge className="!bg-amber-50 !text-amber-800">Lumpsum</Badge>}</div>
                 <div className="truncate text-xs text-slate-500">{[a.contact_person, a.mobile, a.work_types.map((t) => t.name).join(', '), a.license_no ? `Licence ${a.license_no}` : 'no licence no.'].filter(Boolean).join(' · ')}</div>
+                <div className="mt-0.5 flex flex-wrap gap-1">{(a as any).rates?.length ? (a as any).rates.map((r: any) => <span key={r.id} className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-800">{basisShort(r.basis)}: {r.name} ₹{num(r.rate)}/{r.unit}</span>) : <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800">No payout setting</span>}</div>
               </div>
               <Link to={`/workers`} className="text-xs text-slate-500">{a.workers} workers</Link>
               {isAdmin && <button className="btn-ghost btn-sm" onClick={() => open(a)} aria-label="Edit"><Pencil className="h-4 w-4" /></button>}
@@ -41,14 +47,33 @@ export default function Agencies() {
 export function AgencyForm({ value, onClose }: { value: typeof AGENCY_BLANK & { id?: string }; onClose: () => void }) {
   const [f, setF] = useState(value);
   const types = useWorkTypes().data ?? [];
-  const save = useSave({ invalidate: ['agencies'], success: 'Saved', onSuccess: onClose });
+  const qc = useQueryClient();
+  const sites = useSites().data ?? [];
+  const [rates, setRates] = useState<RateLine[]>(((value as any).rates ?? []) as RateLine[]);
+  const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof AGENCY_BLANK) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
   const { id, ...body } = f as any;
-  for (const k of ['workers', 'work_types', 'created_at', 'ac_id']) delete body[k];
+  for (const k of ['workers', 'work_types', 'created_at', 'ac_id', 'rates']) delete body[k];
+  const setRate = (i: number, patch: Partial<RateLine>) => setRates((p) => p.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const addRate = (b: RateLine['basis']) => { const x = BASES.find((y) => y.value === b)!; setRates((p) => [...p, { site_id: null, name: x.short === 'Hajri' ? 'Labour (per person per day)' : x.short === 'Hours' ? 'Labour (by hours)' : x.short === 'Machine' ? 'JCB' : 'Work', basis: b, unit: x.unit, rate: '', total_qty: null, source: b === 'headcount' || b === 'hours' ? 'machine' : 'supervisor' }]); };
+  const save = { isPending: busy, mutate: async () => {
+    setBusy(true);
+    try {
+      const r: any = id ? await api.put(`/api/agencies/${id}`, body) : await api.post('/api/agencies', body);
+      await api.put(`/api/agencies/${r.id ?? id}/rates`, { rates: rates.filter((x) => x.name.trim()).map((x) => ({ ...x, rate: Number(x.rate) || 0, total_qty: x.total_qty === '' || x.total_qty == null ? null : Number(x.total_qty) })) });
+      qc.invalidateQueries({ queryKey: ['agencies'] });
+      toast.success('Saved');
+      onClose();
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  } };
   return (
     <Modal size="lg" open onClose={onClose} title={f.id ? 'Edit agency' : 'New agency'} footer={<>
       <button className="btn-secondary" onClick={onClose}>Cancel</button>
-      <button className="btn-primary" disabled={!f.name || save.isPending} onClick={() => save.mutate({ method: id ? 'put' : 'post', url: id ? `/api/agencies/${id}` : '/api/agencies', body })}>{save.isPending && <Spinner />} Save</button>
+      <button className="btn-primary" disabled={!f.name || save.isPending} onClick={() => save.mutate()}>{save.isPending && <Spinner />} Save</button>
     </>}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Agency name" required className="sm:col-span-2"><input className="input" value={f.name} onChange={set('name')} /></Field>
@@ -73,6 +98,35 @@ export function AgencyForm({ value, onClose }: { value: typeof AGENCY_BLANK & { 
           <Field label="IFSC"><input className="input" value={f.ifsc_code} onChange={set('ifsc_code')} /></Field>
         </div>
         <Switch checked={f.is_active} onChange={(v) => setF((p) => ({ ...p, is_active: v }))} label="Active" />
+        <div className="rounded-xl border border-brand-200 bg-brand-50/40 p-3 sm:col-span-2">
+          <div className="mb-1 font-semibold">Payout setting — how this agency is paid</div>
+          <p className="mb-2 text-xs text-slate-500">Each line = quantity × rate. Add one or more lines (e.g. flooring per sq ft + helpers per day). The supervisor fills these in the Site diary.</p>
+          {rates.map((r, i) => (
+            <div key={r.id ?? i} className="mb-2 grid grid-cols-2 gap-2 rounded-lg border border-line bg-white p-2 sm:grid-cols-12">
+              <select className="input col-span-2 sm:col-span-3" value={r.basis} onChange={(e) => { const b = BASES.find((x) => x.value === e.target.value)!; setRate(i, { basis: b.value, unit: b.unit, source: b.value === 'headcount' || b.value === 'hours' ? r.source : 'supervisor' }); }}>
+                {BASES.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
+              </select>
+              <input className="input col-span-2 sm:col-span-3" placeholder="Name (e.g. Flooring)" value={r.name} onChange={(e) => setRate(i, { name: e.target.value })} />
+              {r.basis === 'measure'
+                ? <input className="input sm:col-span-2" list="units" placeholder="Unit" value={r.unit} onChange={(e) => setRate(i, { unit: e.target.value })} />
+                : <div className="input flex items-center text-slate-500 sm:col-span-2">{r.unit}</div>}
+              <input className="input sm:col-span-2" inputMode="decimal" placeholder="Rate ₹" value={r.rate} onChange={(e) => setRate(i, { rate: e.target.value })} />
+              {r.basis === 'measure'
+                ? <input className="input sm:col-span-2" inputMode="decimal" placeholder="Total work (opt.)" value={r.total_qty ?? ''} onChange={(e) => setRate(i, { total_qty: e.target.value })} />
+                : r.basis === 'machine' ? <div className="sm:col-span-2" /> : (
+                  <select className="input sm:col-span-2" value={r.source} onChange={(e) => setRate(i, { source: e.target.value as RateLine['source'] })}>
+                    <option value="machine">From machine</option><option value="supervisor">Supervisor counts</option>
+                  </select>
+                )}
+              <select className="input col-span-1 sm:col-span-11" value={r.site_id ?? ''} onChange={(e) => setRate(i, { site_id: e.target.value || null })}>
+                <option value="">All sites</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+              <button type="button" className="btn-ghost btn-sm justify-self-end text-red-600" onClick={() => setRates(rates.filter((_, j) => j !== i))} aria-label="Remove line"><Trash2 className="h-4 w-4" /></button>
+            </div>
+          ))}
+          <datalist id="units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
+          <div className="flex flex-wrap gap-1.5">{BASES.map((b) => <button type="button" key={b.value} className="btn-secondary btn-sm" title={b.hint} onClick={() => addRate(b.value)}><Plus className="h-3.5 w-3.5" /> {b.short}</button>)}</div>
+        </div>
       </div>
     </Modal>
   );

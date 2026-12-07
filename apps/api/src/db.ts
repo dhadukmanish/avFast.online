@@ -22,6 +22,6 @@ export async function getSetting<T = Record<string, unknown>>(key: string): Prom
   return (r?.value ?? {}) as T;
 }
 export async function attendanceSettings() {
-  const s = await getSetting<{ cutoffHour?: number; dedupeMinutes?: number; faceThreshold?: number }>('attendance');
-  return { cutoffHour: Number(s.cutoffHour ?? 4), dedupeMinutes: Number(s.dedupeMinutes ?? 2), faceThreshold: Number(s.faceThreshold ?? 0.5) };
+  const s = await getSetting<{ cutoffHour?: number; dedupeMinutes?: number; faceThreshold?: number; dayHours?: number }>('attendance');
+  return { cutoffHour: Number(s.cutoffHour ?? 4), dedupeMinutes: Number(s.dedupeMinutes ?? 2), faceThreshold: Number(s.faceThreshold ?? 0.5), dayHours: Number(s.dayHours) > 0 ? Number(s.dayHours) : 10 };
 }

@@ -63,6 +63,8 @@ export async function computeRange(f: Filters): Promise<WorkerDays[]> {
 /** Money side of a period: earned (attendance + lumpsum bills) − advances − payments, per payee. */
 export async function payoutSummary(f: Filters) {
   const rows = await computeRange(f);
+  // Agencies with a payout setting (rate lines) are paid through their bills (Agency hisab), not per-worker rates.
+  const rated = new Set((await sql`select distinct agency_id from agency_rates where is_active`).map((r) => r.agency_id as string));
   const agencies = new Map<string, { id: string; name: string; workers: number; hours: number; days: number; earned: number }>();
   const direct: { id: string; name: string; code: string; agency_name: string | null; hours: number; days: number; earned: number }[] = [];
   for (const r of rows) {
@@ -74,7 +76,7 @@ export async function payoutSummary(f: Filters) {
       a.workers += 1;
       a.hours = round2(a.hours + r.total.hours);
       a.days += r.total.days;
-      a.earned = round2(a.earned + r.total.amount);
+      if (!rated.has(a.id)) a.earned = round2(a.earned + r.total.amount);
       agencies.set(a.id, a);
     }
   }

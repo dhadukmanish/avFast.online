@@ -1,5 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ArrowUpDown, X } from 'lucide-react';
 import { cx } from './ui';
 
 export interface Column<T> {
@@ -8,21 +8,47 @@ export interface Column<T> {
   cell: (row: T) => ReactNode;
   /** Value used for sorting; numbers sort as numbers. Omit = not sortable. */
   sort?: (row: T) => string | number | null | undefined;
+  /** Plain value for right-click filter / copy (defaults to the sort value). */
+  text?: (row: T) => string | number | null | undefined;
+  /** Footer (totals) for the visible rows. */
+  total?: (rows: T[]) => ReactNode;
   className?: string;
   headClassName?: string;
 }
+type Filter = { key: string; label: string; op: 'eq' | 'ne' | 'has'; value: string };
 
-/** Sortable table with row checkboxes (the TanStack-table look without the extra package). */
-export function DataTable<T extends { id: string }>({ rows, columns, selected, onSelect, initialSort, onRowClick, empty }: {
+/**
+ * Sortable, filterable table with row checkboxes. Right-click a cell: keep only / hide that value, contains…, sort, copy.
+ * `dense` = compact report rows.
+ */
+export function DataTable<T extends { id: string }>({ rows, columns, selected, onSelect, initialSort, onRowClick, empty, dense, onVisible }: {
   rows: T[]; columns: Column<T>[]; selected?: string[]; onSelect?: (ids: string[]) => void;
-  initialSort?: { key: string; dir: 'asc' | 'desc' }; onRowClick?: (row: T) => void; empty?: ReactNode;
+  initialSort?: { key: string; dir: 'asc' | 'desc' }; onRowClick?: (row: T) => void; empty?: ReactNode; dense?: boolean;
+  /** Called with the rows left after filters (for exports). */
+  onVisible?: (rows: T[]) => void;
 }) {
   const [sort, setSort] = useState(initialSort ?? null);
-  const sorted = useMemo(() => {
+  const [filters, setFilters] = useState<Filter[]>([]);
+  const [menu, setMenu] = useState<{ x: number; y: number; col: Column<T>; value: string } | null>(null);
+  const valueOf = (c: Column<T>, r: T) => {
+    const v = (c.text ?? c.sort)?.(r);
+    return v == null ? '' : String(v);
+  };
+  const shown = useMemo(() => {
+    let list = rows;
+    for (const f of filters) {
+      const c = columns.find((x) => x.key === f.key);
+      if (!c) continue;
+      const q = f.value.toLowerCase();
+      list = list.filter((r) => {
+        const v = valueOf(c, r).toLowerCase();
+        return f.op === 'eq' ? v === q : f.op === 'ne' ? v !== q : v.includes(q);
+      });
+    }
     const col = columns.find((c) => c.key === sort?.key);
-    if (!col?.sort || !sort) return rows;
+    if (!col?.sort || !sort) return list;
     const get = col.sort;
-    return [...rows].sort((a, b) => {
+    return [...list].sort((a, b) => {
       const x = get(a);
       const y = get(b);
       if (x == null || x === '') return 1; // blanks always last
@@ -30,10 +56,19 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
       const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'en', { numeric: true, sensitivity: 'base' });
       return sort.dir === 'asc' ? r : -r;
     });
-  }, [rows, columns, sort]);
+  }, [rows, columns, sort, filters]);
+  useEffect(() => onVisible?.(shown), [shown]);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    window.addEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    return () => { window.removeEventListener('click', close); window.removeEventListener('scroll', close, true); };
+  }, [menu]);
+
   const sel = new Set(selected ?? []);
-  const allOn = sorted.length > 0 && sorted.every((r) => sel.has(r.id));
-  const toggleAll = () => onSelect?.(allOn ? [] : sorted.map((r) => r.id));
+  const allOn = shown.length > 0 && shown.every((r) => sel.has(r.id));
+  const toggleAll = () => onSelect?.(allOn ? [] : shown.map((r) => r.id));
   const toggle = (id: string) => onSelect?.(sel.has(id) ? [...sel].filter((x) => x !== id) : [...sel, id]);
   const head = (c: Column<T>) => {
     if (!c.sort) return c.header;
@@ -45,25 +80,76 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
       </button>
     );
   };
+  const label = (c: Column<T>) => (typeof c.header === 'string' ? c.header : c.key);
+  const add = (f: Filter) => { setFilters((p) => [...p.filter((x) => !(x.key === f.key && x.op === f.op)), f]); setMenu(null); };
+  const pad = dense ? 'px-2 py-1' : 'px-3 py-1.5';
+  const hasTotals = columns.some((c) => c.total);
   return (
-    <div className="overflow-x-auto rounded-xl border border-line bg-white">
-      <table className="w-full border-separate border-spacing-0 text-sm">
-        <thead className="sticky top-0 z-[1]">
-          <tr>
-            {onSelect && <th className="w-10 border-b border-line bg-slate-50 px-3 py-2"><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Select all" /></th>}
-            {columns.map((c) => <th key={c.key} className={cx('whitespace-nowrap border-b border-line bg-slate-50 px-3 py-2 text-left text-xs font-semibold text-slate-600', c.headClassName)}>{head(c)}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {sorted.map((r) => (
-            <tr key={r.id} className={cx('group', sel.has(r.id) ? 'bg-brand-50/70' : 'hover:bg-slate-50', onRowClick && 'cursor-pointer')} onClick={() => onRowClick?.(r)}>
-              {onSelect && <td className="border-b border-slate-100 px-3 py-1.5" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label="Select row" /></td>}
-              {columns.map((c) => <td key={c.key} className={cx('whitespace-nowrap border-b border-slate-100 px-3 py-1.5', c.className)}>{c.cell(r)}</td>)}
-            </tr>
+    <div>
+      {filters.length > 0 && (
+        <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+          {filters.map((f, i) => (
+            <span key={i} className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-brand-800">
+              {f.label} {f.op === 'eq' ? '=' : f.op === 'ne' ? '≠' : '∋'} <b>{f.value || '(blank)'}</b>
+              <button onClick={() => setFilters(filters.filter((_, j) => j !== i))} aria-label="Remove filter"><X className="h-3 w-3" /></button>
+            </span>
           ))}
-        </tbody>
-      </table>
-      {!sorted.length && empty}
+          <button className="text-slate-500 underline" onClick={() => setFilters([])}>Clear</button>
+          <span className="text-slate-400">{shown.length} of {rows.length}</span>
+        </div>
+      )}
+      <div className="overflow-x-auto rounded-xl border border-line bg-white">
+        <table className={cx('w-full border-separate border-spacing-0', dense ? 'text-xs' : 'text-sm')}>
+          <thead className="sticky top-0 z-[1]">
+            <tr>
+              {onSelect && <th className={cx('w-8 border-b border-line bg-slate-50', pad)}><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Select all" /></th>}
+              {columns.map((c) => <th key={c.key} className={cx('whitespace-nowrap border-b border-line bg-slate-50 text-left text-xs font-semibold text-slate-600', pad, c.headClassName)}>{head(c)}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((r) => (
+              <tr key={r.id} className={cx('group', sel.has(r.id) ? 'bg-brand-50/70' : 'hover:bg-slate-50', onRowClick && 'cursor-pointer')} onClick={() => onRowClick?.(r)}>
+                {onSelect && <td className={cx('border-b border-slate-100', pad)} onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label="Select row" /></td>}
+                {columns.map((c) => (
+                  <td key={c.key} className={cx('whitespace-nowrap border-b border-slate-100', pad, c.className)}
+                    onContextMenu={(e) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, window.innerWidth - 230), y: Math.min(e.clientY, window.innerHeight - 260), col: c, value: valueOf(c, r) }); }}>
+                    {c.cell(r)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+          {hasTotals && shown.length > 0 && (
+            <tfoot>
+              <tr className="bg-slate-50 font-semibold">
+                {onSelect && <td className={pad} />}
+                {columns.map((c) => <td key={c.key} className={cx('whitespace-nowrap border-t border-line', pad, c.className)}>{c.total?.(shown)}</td>)}
+              </tr>
+            </tfoot>
+          )}
+        </table>
+        {!shown.length && empty}
+      </div>
+      {menu && (
+        <div className="fixed z-50 w-56 overflow-hidden rounded-lg border border-line bg-white py-1 text-sm shadow-lg" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
+          <div className="truncate px-3 py-1 text-xs text-slate-400">{label(menu.col)}: {menu.value || '(blank)'}</div>
+          {(menu.col.text || menu.col.sort) && <>
+            <Item onClick={() => add({ key: menu.col.key, label: label(menu.col), op: 'eq', value: menu.value })}>Only this value</Item>
+            <Item onClick={() => add({ key: menu.col.key, label: label(menu.col), op: 'ne', value: menu.value })}>Hide this value</Item>
+            <Item onClick={() => { const v = window.prompt(`${label(menu.col)} contains…`, menu.value); if (v != null) add({ key: menu.col.key, label: label(menu.col), op: 'has', value: v }); else setMenu(null); }}>Contains…</Item>
+          </>}
+          {menu.col.sort && <>
+            <Item onClick={() => { setSort({ key: menu.col.key, dir: 'asc' }); setMenu(null); }}>Sort ascending</Item>
+            <Item onClick={() => { setSort({ key: menu.col.key, dir: 'desc' }); setMenu(null); }}>Sort descending</Item>
+          </>}
+          <Item onClick={() => { void navigator.clipboard?.writeText(menu.value); setMenu(null); }}>Copy</Item>
+          {filters.length > 0 && <Item onClick={() => { setFilters([]); setMenu(null); }}>Clear all filters</Item>}
+        </div>
+      )}
     </div>
   );
+}
+
+function Item({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return <button className="block w-full px-3 py-1.5 text-left hover:bg-slate-100" onClick={onClick}>{children}</button>;
 }
