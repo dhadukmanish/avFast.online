@@ -159,6 +159,32 @@ export default async function workerRoutes(app: FastifyInstance) {
   });
 
   /**
+   * Give the next free Device IDs to selected workers that have none: higher than every ID used by a worker (not left)
+   * or present on any machine, so nobody's punches get mixed. Workers that already have an ID are left alone.
+   */
+  app.post('/api/workers/assign-device-ids', async (req) => {
+    if (req.auth.role === 'viewer') throw badRequest('View-only access');
+    const b = parse(z.object({ ids: z.array(z.string().uuid()).min(1).max(1000) }), req.body);
+    return sql.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(424242)`; // two people clicking at once must not get the same numbers
+      const ws = await tx`select id, name, code from workers where id in ${tx(b.ids)} and device_pin is null ${inList('site_id', req.auth.sites)} order by code`;
+      const [{ max }] = await tx`select greatest(
+          coalesce((select max(device_pin::bigint) from workers where device_pin ~ '^[0-9]{1,9}$' and status <> 'left'), 0),
+          coalesce((select max(pin::bigint) from device_users where pin ~ '^[0-9]{1,9}$'), 0),
+          coalesce((select max(device_pin::bigint) from punches where device_pin ~ '^[0-9]{1,9}$'), 0)) as max`;
+      let next = Number(max) + 1;
+      const given: string[] = [];
+      for (const w of ws) {
+        await tx`update workers set device_pin = ${String(next)}, updated_at = now() where id = ${w.id}`;
+        given.push(`${w.name} → ${next}`);
+        next++;
+      }
+      await logActivity(req.auth.id, 'worker.assign_device_ids', given.join(', ').slice(0, 480));
+      return { message: ws.length ? `${ws.length} Device ID(s) given: ${given.join(', ')}` : 'All selected workers already have a Device ID' };
+    });
+  });
+
+  /**
    * Admin: send many workers (ID + name) to the machines of their site — new IDs become normal users there,
    * the face is then enrolled on the machine. Admin IDs on a machine are never touched. Returns what happened per worker.
    */

@@ -22,6 +22,7 @@ export default function Workers() {
   const [del, setDel] = useState(false);
   const [sendRes, setSendRes] = useState<{ message: string; sent: string[]; skipped: { name: string; reason: string }[] } | null>(null);
   const send = useSave({ invalidate: ['workers', 'devices'] });
+  const ids = useSave({ invalidate: ['workers', 'worker', 'unlinked'], onSuccess: (r: any) => alert(r.message) });
   const { data, isLoading } = useWorkers({ site_id: siteId || undefined, agency_id: agency || undefined, status });
   const agencies = useAgencies().data ?? [];
   const can = useCan();
@@ -69,6 +70,7 @@ export default function Workers() {
         <div className="sticky top-12 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-brand-600 px-3 py-2 text-white shadow-fluent8">
           <span className="text-sm font-semibold">{sel.length} selected</span>
           <button className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand-700" onClick={() => setBulk(true)}>Assign agency / work / rate…</button>
+          {can('write') && list.some((w) => sel.includes(w.id) && !w.device_pin) && <button className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand-700" onClick={() => confirm('Give the next free Device IDs to the selected workers that have none?') && ids.mutate({ method: 'post', url: '/api/workers/assign-device-ids', body: { ids: sel } })}>Give Device IDs</button>}
           {isAdmin && <button className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand-700 disabled:opacity-60" disabled={send.isPending} onClick={() => confirm(`Send ${sel.length} worker(s) (ID + name) to the attendance machines of their site?`) && send.mutate({ method: 'post', url: '/api/workers/send-to-machines', body: { ids: sel } }, { onSuccess: (r: any) => { setSendRes(r); setSel([]); } })}>{send.isPending ? 'Sending…' : 'Send to machines'}</button>}
           {isAdmin && <button className="rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700" onClick={() => setDel(true)}>Delete…</button>}
           <button className="ml-auto rounded-full p-1 hover:bg-white/20" onClick={() => setSel([])} aria-label="Clear selection"><X className="h-4 w-4" /></button>
