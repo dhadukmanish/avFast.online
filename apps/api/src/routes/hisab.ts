@@ -54,15 +54,16 @@ export default async function hisabRoutes(app: FastifyInstance) {
       where r.is_active and a.is_active and (r.site_id is null or r.site_id = ${siteId}) order by a.name, r.sort`;
     const entries = await sql`select agency_id, rate_id, qty::float as qty, note, photo_file, updated_at from site_diary where entry_date = ${d} and site_id = ${siteId}`;
     const people = await computeRange({ from: d, to: d, sites: [siteId] });
-    const machine: Record<string, { present: number; hours: number }> = {};
+    const machine: Record<string, { present: number; hours: number; own: number }> = {};
     for (const p of people) {
-      if (!p.worker.agency_id || p.worker.pay_to !== 'agency' || !p.days.length) continue;
-      const m = (machine[p.worker.agency_id] ??= { present: 0, hours: 0 });
+      if (!p.worker.agency_id || !p.days.length) continue;
+      const m = (machine[p.worker.agency_id] ??= { present: 0, hours: 0, own: 0 });
+      if (p.worker.pay_to !== 'agency') { m.own += 1; continue; } // paid to the worker directly: not in the agency's count
       m.present += 1;
       m.hours = round2(m.hours + p.total.hours);
     }
     const agencies = [...new Map(rates.map((r) => [r.agency_id, { id: r.agency_id, name: r.agency_name }])).values()].map((a) => ({
-      ...a, machine: machine[a.id] ?? { present: 0, hours: 0 }, rates: rates.filter((r) => r.agency_id === a.id).map(({ agency_id, agency_name, ...r }) => r),
+      ...a, machine: machine[a.id] ?? { present: 0, hours: 0, own: 0 }, rates: rates.filter((r) => r.agency_id === a.id).map(({ agency_id, agency_name, ...r }) => r),
     }));
     return { date: d, site_id: siteId, agencies, entries };
   });

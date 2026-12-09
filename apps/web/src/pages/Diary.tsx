@@ -64,10 +64,10 @@ export default function Diary() {
       {!siteId ? <Empty title="Select a site" /> : q.isLoading || !q.data ? <Loading /> : !q.data.agencies.length ? (
         <div className="card"><Empty title="No agency has a payout setting for this site" text="Admin: Agencies → Edit → Payout setting." /></div>
       ) : q.data.agencies.map((a: any) => (
-        <div key={a.id} className="rounded-xl bg-white p-3 shadow-fluent">
-          <div className="mb-2 flex items-center justify-between gap-2">
+        <div key={a.id} className="rounded-xl bg-white px-3 py-2.5 shadow-fluent">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
             <div className="font-semibold">{a.name}</div>
-            <div className="flex items-center gap-1 text-[11px] text-slate-500"><Cpu className="h-3 w-3" /> Machine: {a.machine.present} present · {num(a.machine.hours)} h</div>
+            <div className="flex items-center gap-1 text-[11px] text-slate-500"><Cpu className="h-3 w-3" /> Machine: {a.machine.present} present · {num(a.machine.hours)} h{a.machine.own > 0 && <span className="text-amber-700" title="These workers are set 'Paid to: Worker', so they are paid one by one in Payouts and not counted for the agency"> · +{a.machine.own} paid to worker</span>}</div>
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {a.rates.map((r: any) => {
@@ -76,16 +76,16 @@ export default function Diary() {
               const k = `${a.id}|${r.id}`;
               return (
                 <label key={r.id} className="block">
-                  <span className="block truncate text-[11px] font-medium text-slate-600">{r.name} · {LABEL[r.basis]}{r.basis === 'measure' ? ` (${r.unit})` : ''}</span>
+                  <span className="block truncate text-[11px] font-medium text-slate-600" title={`${r.name} · ${LABEL[r.basis]}`}>{r.name} <span className="text-slate-400">· {LABEL[r.basis]}{r.basis === 'measure' ? ` (${r.unit})` : ''}</span></span>
                   <input className={cx('input !py-1.5 text-base font-semibold tabular-nums', val[k] && 'ring-1 ring-brand-300')} inputMode="decimal" placeholder={auto ? `${hint} (machine)` : '0'} value={val[k] ?? ''} disabled={!can('write')} onChange={(e) => edit(setVal, k, e.target.value.replace(/[^0-9.]/g, ''))} />
                   {auto && <span className="text-[10px] text-slate-400">Blank = machine count</span>}
                 </label>
               );
             })}
           </div>
-          <div className="mt-2 flex items-start gap-2">
+          <div className="mt-2 flex items-center gap-2">
             <input className="input !py-1.5 flex-1 text-sm" placeholder="Note (optional) — work area, challan no…" value={note[a.id] ?? ''} disabled={!can('write')} onChange={(e) => edit(setNote, a.id, e.target.value)} />
-            <ImagePick className="w-28" label="Photo" value={photo[a.id] ?? null} onChange={(v) => edit(setPhoto, a.id, v)} />
+            <ImagePick compact pdf label="Photo / challan" value={photo[a.id] ?? null} onChange={(v) => edit(setPhoto, a.id, v)} />
           </div>
         </div>
       ))}

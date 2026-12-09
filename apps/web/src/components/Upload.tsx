@@ -7,7 +7,7 @@ import { cx } from './ui';
 import { CameraCapture } from './CameraCapture';
 
 /** Photo / document picker: camera on phones, gallery or PDF. Value is a saved file key or a new data URL. */
-export function ImagePick({ label, value, onChange, className, pdf, round }: { label: string; value: string | null | undefined; onChange: (v: string | null) => void; className?: string; pdf?: boolean; round?: boolean }) {
+export function ImagePick({ label, value, onChange, className, pdf, round, compact }: { label: string; value: string | null | undefined; onChange: (v: string | null) => void; className?: string; pdf?: boolean; round?: boolean; compact?: boolean }) {
   const cam = useRef<HTMLInputElement>(null);
   const gal = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -25,6 +25,28 @@ export function ImagePick({ label, value, onChange, className, pdf, round }: { l
   };
   const src = value ? (value.startsWith('data:') ? value : fileUrl(value)) : '';
   const isPdf = value ? value.startsWith('data:application/pdf') || value.endsWith('.pdf') : false;
+  const inputs = (
+    <>
+      <CameraCapture open={cam_} onClose={() => setCam(false)} onPhoto={(v) => onChange(v)} onError={() => gal.current?.click()} title={label} />
+      <input ref={cam} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+      <input ref={gal} type="file" accept={pdf ? 'image/*,application/pdf' : 'image/*'} className="hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+    </>
+  );
+  // One small row: thumbnail + camera + file (for dense forms).
+  if (compact) return (
+    <div className={cx('flex shrink-0 items-center gap-1', className)}>
+      {src && (
+        <span className="relative">
+          {isPdf ? <a href={src} target="_blank" rel="noreferrer" className="flex h-8 w-8 items-center justify-center rounded border border-line"><FileText className="h-4 w-4" /></a>
+            : <a href={src} target="_blank" rel="noreferrer"><img src={src} alt="" className="h-8 w-8 rounded border border-line object-cover" /></a>}
+          <button type="button" className="absolute -right-1.5 -top-1.5 rounded-full bg-white p-0.5 shadow" onClick={() => onChange(null)} aria-label="Remove"><X className="h-3 w-3" /></button>
+        </span>
+      )}
+      <button type="button" className="btn-secondary btn-sm !px-2" title={`${label}: camera`} onClick={() => setCam(true)}>{busy ? '…' : <Camera className="h-4 w-4" />}</button>
+      <button type="button" className="btn-secondary btn-sm !px-2" title={`${label}: file`} onClick={() => gal.current?.click()}><UploadIcon className="h-4 w-4" /></button>
+      {inputs}
+    </div>
+  );
   return (
     <div className={cx('block', className)}>
       <span className="label">{label}</span>
@@ -38,9 +60,7 @@ export function ImagePick({ label, value, onChange, className, pdf, round }: { l
         <button type="button" className="btn-secondary btn-sm flex-1" onClick={() => setCam(true)}><Camera className="h-3.5 w-3.5" /> Camera</button>
         <button type="button" className="btn-secondary btn-sm flex-1" onClick={() => gal.current?.click()}><UploadIcon className="h-3.5 w-3.5" /> File</button>
       </div>
-      <CameraCapture open={cam_} onClose={() => setCam(false)} onPhoto={(v) => onChange(v)} onError={() => gal.current?.click()} title={label} />
-      <input ref={cam} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
-      <input ref={gal} type="file" accept={pdf ? 'image/*,application/pdf' : 'image/*'} className="hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+      {inputs}
     </div>
   );
 }
