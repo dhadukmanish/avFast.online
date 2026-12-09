@@ -145,7 +145,8 @@ export async function iclockRoutes(app: FastifyInstance) {
     const d = await device(req);
     if (!d) return 'OK';
     for (const r of parseCmdResults(typeof req.body === 'string' ? req.body : '')) {
-      await sql`update device_commands set status = ${r.ret >= 0 ? 'done' : 'failed'}, result = ${r.ret}, done_at = now() where id = ${r.id} and device_id = ${d.id}`;
+      const [c] = await sql`update device_commands set status = ${r.ret >= 0 ? 'done' : 'failed'}, result = ${r.ret}, done_at = now() where id = ${r.id} and device_id = ${d.id} returning command`;
+      if (c && r.ret >= 0) await rememberUserChange(d.id, c.command);
     }
     return 'OK';
   };
@@ -157,4 +158,16 @@ export async function iclockRoutes(app: FastifyInstance) {
     app.post(`/iclock/devicecmd${ext}`, async (req, reply) => reply.type('text/plain').send(await cmdResult(req)));
   }
   app.get('/iclock/ping', async (req, reply) => reply.type('text/plain').send('OK'));
+}
+
+/** The machine accepted "add/update user" or "delete user": keep our copy of its user list in step (so "On 2" is right at once). */
+async function rememberUserChange(deviceId: string, command: string) {
+  const up = /^DATA UPDATE USERINFO PIN=([^\t]+)\tName=([^\t]*)\tPri=(\d+)/.exec(command);
+  if (up) {
+    await sql`insert into device_users (device_id, pin, name, pri) values (${deviceId}, ${up[1]}, ${up[2]}, ${Number(up[3])})
+      on conflict (device_id, pin) do update set name = excluded.name, pri = excluded.pri, seen_at = now()`;
+    return;
+  }
+  const del = /^DATA DELETE USERINFO PIN=(\S+)/.exec(command);
+  if (del) await sql`delete from device_users where device_id = ${deviceId} and pin = ${del[1]}`;
 }
