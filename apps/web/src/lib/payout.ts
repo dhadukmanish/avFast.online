@@ -13,6 +13,8 @@ export const BASES: { value: Basis; label: string; short: string; unit: string; 
 export const UNITS = ['sq ft', 'sq m', 'meter', 'running ft', 'cu m', 'cu ft', 'nos', 'point', 'kg', 'ton', 'trip', 'lumpsum'];
 export const basisShort = (b: string) => BASES.find((x) => x.value === b)?.short ?? b;
 export const num = (v: unknown, d = 2) => (Number(v) || 0).toLocaleString('en-IN', { maximumFractionDigits: d });
+/** Always 2 decimals (aligned numbers in reports). */
+export const n2 = (v: unknown) => (Number(v) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const waLink = (mobile?: string | null, text = '') => {
   const d = String(mobile ?? '').replace(/\D/g, '').replace(/^0+/, '');
   const n = d.length === 10 ? `91${d}` : d;

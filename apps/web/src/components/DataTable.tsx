@@ -75,14 +75,15 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
     const on = sort?.key === c.key;
     const Icon = !on ? ArrowUpDown : sort!.dir === 'asc' ? ArrowUp : ArrowDown;
     return (
-      <button className={cx('inline-flex items-center gap-1 hover:text-slate-900', on && 'text-brand-700')} onClick={() => setSort(on && sort!.dir === 'asc' ? { key: c.key, dir: 'desc' } : { key: c.key, dir: 'asc' })}>
+      <button className={cx('inline-flex items-center gap-1 hover:text-slate-900', right(c) && 'flex-row-reverse', on && 'text-brand-700')} onClick={() => setSort(on && sort!.dir === 'asc' ? { key: c.key, dir: 'desc' } : { key: c.key, dir: 'asc' })}>
         {c.header}<Icon className="h-3 w-3" />
       </button>
     );
   };
+  const right = (c: Column<T>) => /\btext-right\b/.test(c.className ?? '');
   const label = (c: Column<T>) => (typeof c.header === 'string' ? c.header : c.key);
   const add = (f: Filter) => { setFilters((p) => [...p.filter((x) => !(x.key === f.key && x.op === f.op)), f]); setMenu(null); };
-  const pad = dense ? 'px-2 py-1' : 'px-3 py-1.5';
+  const pad = dense ? 'px-3 py-1' : 'px-3 py-1.5';
   const hasTotals = columns.some((c) => c.total);
   return (
     <div>
@@ -99,11 +100,12 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
         </div>
       )}
       <div className="overflow-x-auto rounded-xl border border-line bg-white">
-        <table className={cx('w-full border-separate border-spacing-0', dense ? 'text-xs' : 'text-sm')}>
+        <table className={cx('border-separate border-spacing-0 tabular-nums', dense ? 'w-full text-xs' : 'w-full text-sm')}>
           <thead className="sticky top-0 z-[1]">
             <tr>
               {onSelect && <th className={cx('w-8 border-b border-line bg-slate-50', pad)}><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Select all" /></th>}
-              {columns.map((c) => <th key={c.key} className={cx('whitespace-nowrap border-b border-line bg-slate-50 text-left text-xs font-semibold text-slate-600', pad, c.headClassName)}>{head(c)}</th>)}
+              {columns.map((c) => <th key={c.key} className={cx('whitespace-nowrap border-b border-line bg-slate-50 text-xs font-semibold text-slate-600', right(c) ? 'text-right' : 'text-left', pad, c.headClassName)}>{head(c)}</th>)}
+              {dense && <th className="w-full border-b border-line bg-slate-50" />}
             </tr>
           </thead>
           <tbody>
@@ -116,6 +118,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
                     {c.cell(r)}
                   </td>
                 ))}
+                {dense && <td className="border-b border-slate-100" />}
               </tr>
             ))}
           </tbody>
@@ -124,6 +127,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
               <tr className="bg-slate-50 font-semibold">
                 {onSelect && <td className={pad} />}
                 {columns.map((c) => <td key={c.key} className={cx('whitespace-nowrap border-t border-line', pad, c.className)}>{c.total?.(shown)}</td>)}
+                {dense && <td className="border-t border-line" />}
               </tr>
             </tfoot>
           )}

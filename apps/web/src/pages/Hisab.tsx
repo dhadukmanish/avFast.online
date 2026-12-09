@@ -5,7 +5,7 @@ import { fmtDate, money, todayIST } from '@afb/shared';
 import { api, qs, useSave } from '@/lib/api';
 import { fileUrl, useAgencies, useSiteId } from '@/lib/hooks';
 import { downloadCsv } from '@/lib/files';
-import { basisShort, hisabMessage, num, waLink } from '@/lib/payout';
+import { basisShort, hisabMessage, n2, num, waLink } from '@/lib/payout';
 import { DataTable, type Column } from '@/components/DataTable';
 import { DateInput } from '@/components/DateInput';
 import { RangePicker, useRange } from '@/components/RangePicker';
@@ -116,7 +116,7 @@ function Days({ h }: { h: any }) {
   const cols: Column<any>[] = [
     { key: 'date', header: 'Date', cell: (d) => <span className={cx(new Date(`${d.date}T00:00:00Z`).getUTCDay() === 0 && 'text-red-600')}>{fmtDate(d.date)}</span>, sort: (d) => d.date },
     { key: 'present', header: 'Present (machine)', cell: (d) => d.present || '—', sort: (d) => d.present, className: 'text-right', total: (r) => sumBy(r, (d) => d.present) },
-    { key: 'hours', header: 'Hours', cell: (d) => d.hours ? num(d.hours) : '—', sort: (d) => d.hours, className: 'text-right', total: (r) => num(sumBy(r, (d) => d.hours)) },
+    { key: 'hours', header: 'Hours', cell: (d) => d.hours ? n2(d.hours) : '—', sort: (d) => d.hours, className: 'text-right', total: (r) => n2(sumBy(r, (d) => d.hours)) },
     ...h.lines.map((l: any) => ({
       key: l.id, header: `${l.name} (${l.unit})`, className: 'text-right', sort: (d: any) => d.qty[l.id] ?? null,
       cell: (d: any) => d.qty[l.id] == null ? <span className="text-slate-300">—</span> : num(d.qty[l.id]), total: (r: any[]) => num(sumBy(r, (d) => d.qty[l.id] ?? 0)),
@@ -128,15 +128,15 @@ function Days({ h }: { h: any }) {
 
 function Workers({ h }: { h: any }) {
   const cols: Column<any>[] = [
-    { key: 'pin', header: 'Device ID', cell: (w) => w.device_pin ?? '—', sort: (w) => (w.device_pin ? Number(w.device_pin) || w.device_pin : null) },
+    { key: 'pin', header: 'Device ID', cell: (w) => w.device_pin ?? '—', sort: (w) => (w.device_pin ? Number(w.device_pin) || w.device_pin : null), className: 'text-right' },
     { key: 'code', header: 'Code', cell: (w) => w.code, sort: (w) => w.code },
     { key: 'name', header: 'Name', cell: (w) => <b>{w.name}</b>, sort: (w) => w.name },
     { key: 'type', header: 'Work', cell: (w) => w.work_type ?? '—', sort: (w) => w.work_type },
     { key: 'site', header: 'Site', cell: (w) => w.site_name ?? '—', sort: (w) => w.site_name },
     { key: 'present', header: 'Present days', cell: (w) => w.present, sort: (w) => w.present, className: 'text-right', total: (r) => sumBy(r, (w) => w.present) },
-    { key: 'hours', header: 'Hours', cell: (w) => num(w.hours), sort: (w) => w.hours, className: 'text-right', total: (r) => num(sumBy(r, (w) => w.hours)) },
-    { key: 'days', header: `Days (÷${h.day_hours})`, cell: (w) => num(w.days), sort: (w) => w.days, className: 'text-right', total: (r) => num(sumBy(r, (w) => w.days)) },
-    { key: 'miss', header: 'Missing OUT', cell: (w) => w.missing_out ? <span className="text-amber-700">{w.missing_out}</span> : '—', sort: (w) => w.missing_out, className: 'text-right' },
+    { key: 'hours', header: 'Hours', cell: (w) => n2(w.hours), sort: (w) => w.hours, className: 'text-right', total: (r) => n2(sumBy(r, (w) => w.hours)) },
+    { key: 'days', header: `Days (÷${h.day_hours})`, cell: (w) => n2(w.days), sort: (w) => w.days, className: 'text-right', total: (r) => n2(sumBy(r, (w) => w.days)) },
+    { key: 'miss', header: 'Missing OUT', cell: (w) => w.missing_out ? <span className="text-amber-700">{w.missing_out}</span> : <span className="text-slate-300">—</span>, sort: (w) => w.missing_out, className: 'text-right' },
   ];
   return <DataTable dense rows={h.workers} columns={cols} initialSort={{ key: 'pin', dir: 'asc' }} empty={<Empty title="No machine attendance for this agency" />} />;
 }
