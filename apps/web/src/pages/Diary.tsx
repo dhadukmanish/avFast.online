@@ -17,7 +17,7 @@ export default function Diary() {
   const sites = useSites().data ?? [];
   const [siteId, setSiteId] = useState(globalSite ?? '');
   const [date, setDate] = useState(todayIST());
-  useEffect(() => { if (!siteId && (globalSite || sites.length === 1)) setSiteId(globalSite ?? sites[0].id); }, [globalSite, sites, siteId]);
+  useEffect(() => { if (globalSite) setSiteId(globalSite); else if (!siteId && sites.length) setSiteId(sites[0].id); }, [globalSite, sites]);
   const q = useQuery({ queryKey: ['diary', siteId, date], queryFn: () => api.get<any>(`/api/diary${qs({ site_id: siteId, date })}`), enabled: !!siteId });
   const [val, setVal] = useState<Record<string, string>>({});
   const [note, setNote] = useState<Record<string, string>>({});
@@ -52,7 +52,7 @@ export default function Diary() {
   return (
     <div className="mx-auto max-w-2xl space-y-3 pb-20">
       <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white p-2 shadow-fluent">
-        {sites.length > 1 && (
+        {(sites.length > 1 || !siteId) && (
           <select className="input !w-auto flex-1" value={siteId} onChange={(e) => setSiteId(e.target.value)}>
             <option value="">Select site…</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
