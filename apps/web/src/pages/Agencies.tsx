@@ -100,7 +100,7 @@ export function AgencyForm({ value, onClose }: { value: typeof AGENCY_BLANK & { 
         <Switch checked={f.is_active} onChange={(v) => setF((p) => ({ ...p, is_active: v }))} label="Active" />
         <div className="rounded-xl border border-brand-200 bg-brand-50/40 p-3 sm:col-span-2">
           <div className="mb-1 font-semibold">Payout setting — how this agency is paid</div>
-          <p className="mb-2 text-xs text-slate-500">Each line = quantity × rate. Add one or more lines (e.g. flooring per sq ft + helpers per day). The supervisor fills these in the Site diary.</p>
+          <p className="mb-2 text-xs text-slate-500">Each line = quantity × rate. Add one or more lines (e.g. flooring per sq ft + helpers per day). The supervisor fills these in the Site diary. With a payout setting the agency is paid for <b>all</b> its workers (their own "Paid to" is ignored).</p>
           {rates.map((r, i) => (
             <div key={r.id ?? i} className="mb-2 grid grid-cols-2 gap-2 rounded-lg border border-line bg-white p-2 sm:grid-cols-12">
               <select className="input col-span-2 sm:col-span-3" value={r.basis} onChange={(e) => { const b = BASES.find((x) => x.value === e.target.value)!; setRate(i, { basis: b.value, unit: b.unit, source: b.value === 'headcount' || b.value === 'hours' ? r.source : 'supervisor' }); }}>

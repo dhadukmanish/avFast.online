@@ -69,7 +69,8 @@ export async function payoutSummary(f: Filters) {
   const direct: { id: string; name: string; code: string; agency_name: string | null; hours: number; days: number; earned: number }[] = [];
   for (const r of rows) {
     if (!r.days.length) continue;
-    if (r.worker.pay_to === 'worker' || !r.worker.agency_id) {
+    // An agency with a payout setting is paid as one for all its workers, whatever each worker's "Paid to" says.
+    if (!r.worker.agency_id || (r.worker.pay_to === 'worker' && !rated.has(r.worker.agency_id))) {
       direct.push({ id: r.worker.id, name: r.worker.name, code: r.worker.code, agency_name: r.worker.agency_name, hours: r.total.hours, days: r.total.days, earned: r.total.amount });
     } else {
       const a = agencies.get(r.worker.agency_id) ?? { id: r.worker.agency_id, name: r.worker.agency_name ?? '', workers: 0, hours: 0, days: 0, earned: 0 };

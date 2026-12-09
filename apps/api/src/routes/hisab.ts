@@ -58,7 +58,6 @@ export default async function hisabRoutes(app: FastifyInstance) {
     for (const p of people) {
       if (!p.worker.agency_id || !p.days.length) continue;
       const m = (machine[p.worker.agency_id] ??= { present: 0, hours: 0, own: 0 });
-      if (p.worker.pay_to !== 'agency') { m.own += 1; continue; } // paid to the worker directly: not in the agency's count
       m.present += 1;
       m.hours = round2(m.hours + p.total.hours);
     }

@@ -17,7 +17,7 @@ export async function computeHisab(agencyId: string, from: string, to: string, s
   const { dayHours } = await attendanceSettings();
   const [agency] = await sql`select id, name, mobile, contact_person, address, bank_name, account_no, ifsc_code from agencies where id = ${agencyId}`;
   const rates = await ratesFor(agencyId, sites);
-  const people = (await computeRange({ from, to, sites, agencyId })).filter((r) => r.worker.pay_to === 'agency' && r.days.length);
+  const people = (await computeRange({ from, to, sites, agencyId })).filter((r) => r.days.length) // all the agency's workers: the agency is paid for them;
   const dates = dateRange(from, to);
   const present = new Map<string, number>();
   const hours = new Map<string, number>();
