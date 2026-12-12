@@ -120,6 +120,35 @@ export default async function attendanceRoutes(app: FastifyInstance) {
     return { message: 'Saved' };
   });
 
+  /**
+   * Bulk correction of many worker-days at once. Only the correction layer (attendance_overrides) changes:
+   * machine punches are never touched, and hours = null removes the correction so the machine hours show again.
+   */
+  app.put('/api/attendance/overrides/bulk', async (req) => {
+    if (req.auth.role === 'viewer') throw badRequest('View-only access');
+    const b = parse(z.object({
+      items: z.array(z.object({ worker_id: z.string().uuid(), work_date: date })).min(1).max(5000),
+      hours: z.coerce.number().min(0).max(24).nullable(), note: z.string().max(300).optional().nullable(),
+    }), req.body);
+    const ids = [...new Set(b.items.map((i) => i.worker_id))];
+    const ws = await sql`select id, site_id from workers where id in ${sql(ids)}`;
+    if (ws.length !== ids.length) throw notFound('Worker not found');
+    for (const w of ws) assertSite(req, w.site_id);
+    let n = 0;
+    await sql.begin(async (tx) => {
+      for (const it of b.items) {
+        if (b.hours === null) n += (await tx`delete from attendance_overrides where worker_id = ${it.worker_id} and work_date = ${it.work_date} returning 1`).length;
+        else {
+          await tx`insert into attendance_overrides (worker_id, work_date, hours, note, created_by) values (${it.worker_id}, ${it.work_date}, ${b.hours}, ${b.note || null}, ${req.auth.id})
+            on conflict (worker_id, work_date) do update set hours = excluded.hours, note = excluded.note, created_by = excluded.created_by, created_at = now()`;
+          n++;
+        }
+      }
+    });
+    await sql`insert into activity_log (user_id, action, detail) values (${req.auth.id}, 'attendance.bulk', ${`${b.hours === null ? 'removed corrections' : `set ${b.hours} h`} on ${n} day(s), ${ids.length} worker(s)${b.note ? ` · ${b.note}` : ''}`.slice(0, 480)})`;
+    return { message: b.hours === null ? `${n} correction(s) removed — machine hours shown again` : `${n} day(s) set to ${b.hours} h` };
+  });
+
   // ---------- mobile face attendance ----------
   /** Faces of the site's workers, for matching on the phone. */
   app.get('/api/mobile/faces', async (req: FastifyRequest<{ Querystring: { site_id: string } }>) => {

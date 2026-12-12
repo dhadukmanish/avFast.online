@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, MousePointerClick, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { dateRange, fmtDate, fmtHours, money, todayIST } from '@afb/shared';
 import { api, qs, useSave } from '@/lib/api';
 import { fileUrl, useAgencies, useCan, useIsAdmin, useSiteId, useWorkers } from '@/lib/hooks';
 import { downloadCsv } from '@/lib/files';
 import { DateInput } from '@/components/DateInput';
 import { RangePicker, useRange } from '@/components/RangePicker';
-import { Empty, Loading, Modal, SearchBox, Tabs, cx, Badge } from '@/components/ui';
+import { Empty, Loading, Modal, SearchBox, Spinner, Tabs, cx, Badge } from '@/components/ui';
 import { Avatar, Timesheet } from '@/components/Timesheet';
 
 type Tab = 'daily' | 'register' | 'log' | 'unlinked';
@@ -136,6 +136,23 @@ function Register() {
     return had ? (Math.round(hrs * 10) / 10 || 'P') : '';
   };
   const totals = rows.reduce((t, x) => ({ hours: t.hours + x.total.hours, days: t.days + x.total.days, amount: t.amount + (x.total.amount ?? 0) }), { hours: 0, days: 0, amount: 0 });
+  // Bulk edit: pick many worker-days, then set hours for all of them (machine punches stay as they are).
+  const can = useCan();
+  const [edit, setEdit] = useState(false);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [anchor, setAnchor] = useState<{ w: number; d: number } | null>(null);
+  const [fix, setFix] = useState<{ worker: any; date: string } | null>(null);
+  const toggle = (keys: string[]) => setSel((p) => { const n = new Set(p); const allOn = keys.every((k) => n.has(k)); for (const k of keys) allOn ? n.delete(k) : n.add(k); return n; });
+  const pick = (wid: string, d: string, shift: boolean) => {
+    const wi = rows.findIndex((x) => x.worker.id === wid);
+    const di = days.indexOf(d);
+    if (shift && anchor) {
+      const keys: string[] = [];
+      for (let i = Math.min(anchor.w, wi); i <= Math.max(anchor.w, wi); i++) for (let j = Math.min(anchor.d, di); j <= Math.max(anchor.d, di); j++) keys.push(`${rows[i].worker.id}|${days[j]}`);
+      setSel((p) => new Set([...p, ...keys]));
+    } else toggle([`${wid}|${d}`]);
+    setAnchor({ w: wi, d: di });
+  };
   const exportCsv = () => {
     const out = rows.map((x) => ({ code: x.worker.code, name: x.worker.name, agency: x.worker.agency_name ?? '', site: x.worker.site_name ?? '', days: x.total.days, hours: x.total.hours, rate: x.worker.rate ?? '', rate_type: x.worker.rate_type, amount: x.total.amount ?? '', ...Object.fromEntries(cols.map((c) => [c, cell(x, c)])) }));
     downloadCsv(`attendance-${r.range.from}-${r.range.to}.csv`, out, [
@@ -150,6 +167,7 @@ function Register() {
         <RangePicker r={r} />
         <AgencySelect value={agency} onChange={setAgency} />
         <select className="input !w-auto" value={view} onChange={(e) => setView(e.target.value as 'summary' | 'grid')}><option value="summary">Summary</option><option value="grid">{long ? 'Month grid' : 'Timesheet (IN / OUT)'}</option></select>
+        {can('write') && view === 'grid' && !long && <button className={edit ? 'btn-primary' : 'btn-secondary'} onClick={() => { setEdit(!edit); setSel(new Set()); setAnchor(null); }}><MousePointerClick className="h-4 w-4" /> {edit ? 'Done editing' : 'Bulk edit'}</button>}
         <button className="btn-secondary" onClick={exportCsv}>Export Excel (CSV)</button>
         <button className="btn-secondary" onClick={() => window.print()}>Print</button>
       </div>
@@ -159,7 +177,15 @@ function Register() {
         {isAdmin && <div className="card p-3"><div className="text-xs text-slate-500">Amount</div><div className="text-lg font-bold">{money(totals.amount)}</div></div>}
       </div>
       {isLoading ? <Loading /> : !rows.length ? <div className="card"><Empty title="No attendance in this period" /></div> : view === 'grid' && !long ? (
-        <Timesheet rows={rows} from={r.range.from} to={r.range.to} />
+        <>
+          {edit && <div className="rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-900">Click cells to pick them · <b>Shift + click</b> picks a block · click a <b>name</b> for the whole row · click a <b>date</b> for the whole column. Then choose what to set below. Machine punches are never changed — corrections can be removed any time (<b>Back to machine</b>).</div>}
+          <Timesheet rows={rows} from={r.range.from} to={r.range.to}
+            onCell={can('write') ? (w, d) => setFix({ worker: w, date: d }) : undefined}
+            sel={edit ? sel : undefined} onPick={pick}
+            onPickRow={(wid) => toggle(days.map((d) => `${wid}|${d}`))} onPickCol={(d) => toggle(rows.map((x) => `${x.worker.id}|${d}`))} />
+          {edit && sel.size > 0 && <BulkBar sel={sel} onDone={() => setSel(new Set())} />}
+          <FixDay open={!!fix} onClose={() => setFix(null)} worker={fix?.worker ?? null} date={fix?.date ?? ''} />
+        </>
       ) : (
         <div className="card overflow-x-auto">
           <table className="w-full text-sm">
@@ -251,6 +277,39 @@ function Unlinked() {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Floating bar for bulk edit: full day / half day / custom hours / absent / back to machine, with a note. */
+function BulkBar({ sel, onDone }: { sel: Set<string>; onDone: () => void }) {
+  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: () => api.get<any>('/api/settings') });
+  const dayHours = Number(settings?.attendance?.dayHours) > 0 ? Number(settings.attendance.dayHours) : 10;
+  const [hours, setHours] = useState('');
+  const [note, setNote] = useState('');
+  const save = useSave({ invalidate: ['register', 'daily', 'hisab', 'depart', 'payouts'], onSuccess: (r: any) => { alert(r.message); onDone(); } });
+  const items = [...sel].map((k) => { const [worker_id, work_date] = k.split('|'); return { worker_id, work_date }; });
+  const workers = new Set(items.map((i) => i.worker_id)).size;
+  const run = (h: number | null, label: string) => {
+    if (!confirm(`${label} for ${items.length} day(s) of ${workers} worker(s)?${h === null ? '' : '\n\nMachine punches stay saved; you can undo with "Back to machine".'}`)) return;
+    save.mutate({ method: 'put', url: '/api/attendance/overrides/bulk', body: { items, hours: h, note: note || null } });
+  };
+  return (
+    <div className="fixed inset-x-0 bottom-16 z-30 flex justify-center px-3 lg:bottom-4 lg:pl-60 print:hidden">
+      <div className="flex w-full max-w-4xl flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-3 py-2 text-sm text-white shadow-2xl">
+        <span className="font-semibold">{items.length} day(s) · {workers} worker(s)</span>
+        <button className="rounded-full bg-emerald-500 px-3 py-1 text-xs font-semibold hover:bg-emerald-400" disabled={save.isPending} onClick={() => run(dayHours, `Set full day (${dayHours} h)`)}><Check className="mr-1 inline h-3.5 w-3.5" />Full day {dayHours}h</button>
+        <button className="rounded-full bg-sky-500 px-3 py-1 text-xs font-semibold hover:bg-sky-400" disabled={save.isPending} onClick={() => run(dayHours / 2, `Set half day (${dayHours / 2} h)`)}>Half day {dayHours / 2}h</button>
+        <span className="flex items-center gap-1">
+          <input className="w-16 rounded-full bg-white/10 px-2 py-1 text-right text-xs text-white placeholder:text-white/50 outline-none ring-1 ring-white/20 focus:ring-white/60" inputMode="decimal" placeholder="hours" value={hours} onChange={(e) => setHours(e.target.value.replace(/[^0-9.]/g, ''))} />
+          <button className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold hover:bg-white/25 disabled:opacity-40" disabled={save.isPending || hours === '' || Number(hours) > 24} onClick={() => run(Number(hours), `Set ${hours} h`)}>Set</button>
+        </span>
+        <button className="rounded-full bg-rose-500 px-3 py-1 text-xs font-semibold hover:bg-rose-400" disabled={save.isPending} onClick={() => run(0, 'Mark absent (0 h)')}>Absent</button>
+        <button className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold hover:bg-white/25" disabled={save.isPending} onClick={() => run(null, 'Remove corrections (back to machine hours)')}><RotateCcw className="mr-1 inline h-3.5 w-3.5" />Back to machine</button>
+        <input className="min-w-[140px] flex-1 rounded-full bg-white/10 px-3 py-1 text-xs text-white placeholder:text-white/50 outline-none ring-1 ring-white/20 focus:ring-white/60" placeholder="Reason / note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+        {save.isPending && <Spinner />}
+        <button className="ml-auto rounded-full p-1 hover:bg-white/15" onClick={onDone} aria-label="Clear selection"><X className="h-4 w-4" /></button>
+      </div>
     </div>
   );
 }

@@ -19,7 +19,12 @@ export function Avatar({ name, file, size = 32 }: { name: string; file?: string 
  * Timesheet grid: one row per worker, one column per day showing IN → OUT and hours.
  * Green = full pair, amber = OUT missing, blue outline = corrected by hand, blank = absent. Click a cell to fix it.
  */
-export function Timesheet({ rows, from, to, onCell }: { rows: SheetRow[]; from: string; to: string; onCell?: (w: SheetRow['worker'], date: string) => void }) {
+export function Timesheet({ rows, from, to, onCell, sel, onPick, onPickRow, onPickCol }: {
+  rows: SheetRow[]; from: string; to: string; onCell?: (w: SheetRow['worker'], date: string) => void;
+  /** Edit mode: selected cells (`workerId|date`), click / shift-click a cell, click a name (row) or a day (column). */
+  sel?: Set<string>; onPick?: (workerId: string, date: string, shift: boolean) => void; onPickRow?: (workerId: string) => void; onPickCol?: (date: string) => void;
+}) {
+  const editing = !!sel;
   const days = dateRange(from, to);
   const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
   const dayTotal = (d: string) => rows.reduce((s, r) => s + (r.days.find((x) => x.date === d)?.hours ?? 0), 0);
@@ -34,7 +39,7 @@ export function Timesheet({ rows, from, to, onCell }: { rows: SheetRow[]; from: 
               const dt = new Date(`${d}T00:00:00Z`);
               const sun = dt.getUTCDay() === 0;
               return (
-                <th key={d} className={cx('min-w-[78px] border-b border-l border-line px-1.5 py-2 text-center font-semibold print:min-w-0', d === today ? 'bg-brand-50 text-brand-800' : sun ? 'bg-amber-50/60 text-amber-800' : 'bg-slate-50 text-slate-600')}>
+                <th key={d} onClick={() => onPickCol?.(d)} title={editing ? 'Select this day for everyone' : undefined} className={cx('min-w-[78px] border-b border-l border-line px-1.5 py-2 text-center font-semibold print:min-w-0', editing && 'cursor-pointer hover:bg-brand-100', d === today ? 'bg-brand-50 text-brand-800' : sun ? 'bg-amber-50/60 text-amber-800' : 'bg-slate-50 text-slate-600')}>
                   <div className="text-[10px] font-medium opacity-70">{DOW[dt.getUTCDay()]}</div>
                   <div className="text-[13px]">{d.slice(8)}</div>
                 </th>
@@ -47,7 +52,7 @@ export function Timesheet({ rows, from, to, onCell }: { rows: SheetRow[]; from: 
         <tbody>
           {rows.map((r) => (
             <tr key={r.worker.id} className="group">
-              <td className="sticky left-0 z-[1] border-b border-line bg-white px-3 py-1.5 group-hover:bg-slate-50">
+              <td onClick={() => onPickRow?.(r.worker.id)} title={editing ? 'Select all days of this worker' : undefined} className={cx('sticky left-0 z-[1] border-b border-line bg-white px-3 py-1.5 group-hover:bg-slate-50', editing && 'cursor-pointer')}>
                 <div className="flex items-center gap-2">
                   <Avatar name={r.worker.name} file={r.worker.photo_file} size={28} />
                   <div className="min-w-0">
@@ -58,18 +63,20 @@ export function Timesheet({ rows, from, to, onCell }: { rows: SheetRow[]; from: 
               </td>
               {days.map((d) => {
                 const x = r.days.find((y) => y.date === d);
+                const on = sel?.has(`${r.worker.id}|${d}`);
+                const click = (e: { shiftKey: boolean }) => (editing ? onPick?.(r.worker.id, d, e.shiftKey) : onCell?.(r.worker, d));
                 return (
-                  <td key={d} className={cx('border-b border-l border-line p-1 text-center align-middle', d === today && 'bg-brand-50/40')}>
+                  <td key={d} className={cx('border-b border-l border-line p-1 text-center align-middle', d === today && 'bg-brand-50/40', on && '!bg-brand-100 outline outline-2 -outline-offset-2 outline-brand-500')}>
                     {x ? (
-                      <button onClick={() => onCell?.(r.worker, d)} title={x.overridden ? 'Hours set by hand' : undefined}
+                      <button onClick={click} title={x.overridden ? `Hours set by hand${(x as any).note ? ` — ${(x as any).note}` : ''}` : undefined}
                         className={cx('w-full rounded-md px-1 py-1 leading-tight transition hover:brightness-95',
                           x.missingOut ? 'bg-amber-50 text-amber-900 ring-1 ring-amber-200' : 'bg-emerald-50 text-emerald-900 ring-1 ring-emerald-200',
                           x.overridden && '!bg-brand-50 !text-brand-800 !ring-brand-200')}>
-                        <div className="tabular-nums">{x.first ?? '—'}<span className="opacity-50"> → </span>{x.last ?? (x.missingOut ? '?' : '—')}</div>
+                        <div className="tabular-nums">{x.overridden && !x.first ? <span className="opacity-70">set by hand</span> : <>{x.first ?? '—'}<span className="opacity-50"> → </span>{x.last ?? (x.missingOut ? '?' : '—')}</>}</div>
                         <div className="text-[11px] font-bold tabular-nums">{fmtHours(x.hours)}</div>
                       </button>
                     ) : (
-                      <button onClick={() => onCell?.(r.worker, d)} className="h-9 w-full rounded-md text-slate-300 hover:bg-slate-50">·</button>
+                      <button onClick={click} className="h-9 w-full rounded-md text-slate-300 hover:bg-slate-50">·</button>
                     )}
                   </td>
                 );

@@ -51,7 +51,8 @@ export async function computeRange(f: Filters): Promise<WorkerDays[]> {
     const days: WorkerDays['days'] = calcDays(byWorker.get(w.id) ?? [], opt).filter((d) => d.date >= f.from && d.date <= f.to);
     for (const o of ovByWorker.get(w.id) ?? []) {
       const d = days.find((x) => x.date === o.work_date);
-      if (d) Object.assign(d, { hours: Number(o.hours), overridden: true, note: o.note, missingOut: false });
+      // A correction of 0 h means absent: the day must not count as present even though the machine has punches (they stay saved).
+      if (d) Object.assign(d, { hours: Number(o.hours), overridden: true, note: o.note, missingOut: false, ...(Number(o.hours) > 0 ? {} : { punches: 0 }) });
       else days.push({ date: o.work_date, first: null, last: null, punches: 0, hours: Number(o.hours), missingOut: false, overridden: true, note: o.note });
     }
     days.sort((a, b) => (a.date < b.date ? -1 : 1));
