@@ -21,14 +21,17 @@ type Filter = { key: string; label: string; op: 'eq' | 'ne' | 'has'; value: stri
  * Sortable, filterable table with row checkboxes. Right-click a cell: keep only / hide that value, contains…, sort, copy.
  * `dense` = compact report rows.
  */
-export function DataTable<T extends { id: string }>({ rows, columns, selected, onSelect, initialSort, onRowClick, empty, dense, onVisible }: {
+export function DataTable<T extends { id: string }>({ rows, columns, selected, onSelect, initialSort, onRowClick, empty, dense, onVisible, search }: {
   rows: T[]; columns: Column<T>[]; selected?: string[]; onSelect?: (ids: string[]) => void;
   initialSort?: { key: string; dir: 'asc' | 'desc' }; onRowClick?: (row: T) => void; empty?: ReactNode; dense?: boolean;
   /** Called with the rows left after filters (for exports). */
   onVisible?: (rows: T[]) => void;
+  /** A search box under every header (contains-match on that column). */
+  search?: boolean;
 }) {
   const [sort, setSort] = useState(initialSort ?? null);
   const [filters, setFilters] = useState<Filter[]>([]);
+  const [colQ, setColQ] = useState<Record<string, string>>({});
   const [menu, setMenu] = useState<{ x: number; y: number; col: Column<T>; value: string } | null>(null);
   const valueOf = (c: Column<T>, r: T) => {
     const v = (c.text ?? c.sort)?.(r);
@@ -45,6 +48,11 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
         return f.op === 'eq' ? v === q : f.op === 'ne' ? v !== q : v.includes(q);
       });
     }
+    for (const [k, q] of Object.entries(colQ)) {
+      const c = columns.find((x) => x.key === k);
+      const t = q.trim().toLowerCase();
+      if (c && t) list = list.filter((r) => valueOf(c, r).toLowerCase().includes(t));
+    }
     const col = columns.find((c) => c.key === sort?.key);
     if (!col?.sort || !sort) return list;
     const get = col.sort;
@@ -56,7 +64,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
       const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'en', { numeric: true, sensitivity: 'base' });
       return sort.dir === 'asc' ? r : -r;
     });
-  }, [rows, columns, sort, filters]);
+  }, [rows, columns, sort, filters, colQ]);
   useEffect(() => onVisible?.(shown), [shown]);
   useEffect(() => {
     if (!menu) return;
@@ -107,6 +115,17 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
               {columns.map((c) => <th key={c.key} className={cx('whitespace-nowrap border-b border-line bg-slate-50 text-xs font-semibold text-slate-600', right(c) ? 'text-right' : 'text-left', pad, c.headClassName)}>{head(c)}</th>)}
               {dense && <th className="w-full border-b border-line bg-slate-50" />}
             </tr>
+            {search && (
+              <tr>
+                {onSelect && <th className="border-b border-line bg-slate-50" />}
+                {columns.map((c) => (
+                  <th key={c.key} className="border-b border-line bg-slate-50 px-1 py-1">
+                    {(c.text || c.sort) && <input className={cx('w-full min-w-[3rem] rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs font-normal outline-none focus:border-brand-400', right(c) && 'text-right')} placeholder="Search" value={colQ[c.key] ?? ''} onChange={(e) => setColQ((p) => ({ ...p, [c.key]: e.target.value }))} />}
+                  </th>
+                ))}
+                {dense && <th className="border-b border-line bg-slate-50" />}
+              </tr>
+            )}
           </thead>
           <tbody>
             {shown.map((r) => (
