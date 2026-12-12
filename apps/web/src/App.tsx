@@ -11,7 +11,7 @@ import WorkerForm from '@/pages/WorkerForm';
 import WorkerView from '@/pages/WorkerView';
 import PoliceForm from '@/pages/PoliceForm';
 import Police from '@/pages/Police';
-import Attendance from '@/pages/Attendance';
+import Attendance, { TimesheetPage } from '@/pages/Attendance';
 import Punch from '@/pages/Punch';
 import Payouts, { Statement } from '@/pages/Payouts';
 import Ledger from '@/pages/Ledger';
@@ -62,6 +62,7 @@ export default function App() {
           <Route path="ledger" element={<AdminOnly><Ledger /></AdminOnly>} />
           <Route path="hisab" element={<AdminOnly><Hisab /></AdminOnly>} />
           <Route path="diary" element={<Diary />} />
+          <Route path="timesheet" element={<TimesheetPage />} />
           <Route path="depart" element={<AdminOnly><Depart /></AdminOnly>} />
           <Route path="agencies" element={<Agencies />} />
           <Route path="sites" element={<Sites />} />

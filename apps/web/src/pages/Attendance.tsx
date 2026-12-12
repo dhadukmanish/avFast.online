@@ -118,11 +118,16 @@ function Daily() {
   );
 }
 
-function Register() {
+/** Own sidebar page: the IN / OUT timesheet with bulk edit, opened straight away. */
+export function TimesheetPage() {
+  return <Register initialView="grid" />;
+}
+
+function Register({ initialView = 'summary' }: { initialView?: 'summary' | 'grid' }) {
   const siteId = useSiteId();
   const r = useRange('month');
   const [agency, setAgency] = useState('');
-  const [view, setView] = useState<'summary' | 'grid'>('summary');
+  const [view, setView] = useState<'summary' | 'grid'>(initialView);
   const isAdmin = useIsAdmin();
   const { data, isLoading } = useQuery({ queryKey: ['register', r.range, siteId, agency], queryFn: () => api.get<any[]>(`/api/attendance/register${qs({ ...r.range, site_id: siteId, agency_id: agency })}`) });
   const rows = (data ?? []).filter((x) => x.days.length);

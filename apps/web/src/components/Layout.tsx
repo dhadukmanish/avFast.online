@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { BookOpenCheck, HandCoins, Building2, Calculator, CalendarCheck, ClipboardList, ChevronDown, Cpu, FileText, HardHat, Home, IndianRupee, KeyRound, LayoutGrid, LogOut, Menu, ScanFace, Settings2, Shield, UserCog, Users, Wallet, X } from 'lucide-react';
+import { BookOpenCheck, Table2, HandCoins, Building2, Calculator, CalendarCheck, ClipboardList, ChevronDown, Cpu, FileText, HardHat, Home, IndianRupee, KeyRound, LayoutGrid, LogOut, Menu, ScanFace, Settings2, Shield, UserCog, Users, Wallet, X } from 'lucide-react';
 import { ROLE_NAMES } from '@afb/shared';
 import { useAuth, useSite } from '@/lib/store';
 import { queryClient } from '@/lib/api';
 import { cx } from './ui';
 
-type Item = { to: string; label: string; icon: ReactNode; end?: boolean; admin?: boolean; write?: boolean };
+type Item = { to: string; label: string; icon: ReactNode; end?: boolean; admin?: boolean; write?: boolean; hot?: boolean };
 const NAV: { section: string; items: Item[] }[] = [
   {
     section: 'Daily',
@@ -14,6 +14,7 @@ const NAV: { section: string; items: Item[] }[] = [
       { to: '/', label: 'Dashboard', icon: <Home className="h-4 w-4" />, end: true },
       { to: '/punch', label: 'Face attendance', icon: <ScanFace className="h-4 w-4" />, write: true },
       { to: '/board', label: 'Agency board', icon: <ClipboardList className="h-4 w-4" /> },
+      { to: '/timesheet', label: 'Timesheet / bulk edit', icon: <Table2 className="h-4 w-4" />, hot: true },
       { to: '/attendance', label: 'Attendance', icon: <CalendarCheck className="h-4 w-4" /> },
       { to: '/diary', label: 'Site diary', icon: <BookOpenCheck className="h-4 w-4" /> },
       { to: '/workers', label: 'Workers', icon: <HardHat className="h-4 w-4" /> },
@@ -47,7 +48,7 @@ const NAV: { section: string; items: Item[] }[] = [
   },
 ];
 const TITLES: [RegExp, string][] = [
-  [/^\/$/, 'Dashboard'], [/^\/punch/, 'Face attendance'], [/^\/attendance/, 'Attendance'], [/^\/board/, 'Agency board'], [/^\/diary/, 'Site diary'], [/^\/hisab/, 'Agency hisab'], [/^\/depart/, 'Depart pay'], [/^\/workers\/new/, 'New worker'], [/^\/workers\/[^/]+\/edit/, 'Edit worker'],
+  [/^\/$/, 'Dashboard'], [/^\/punch/, 'Face attendance'], [/^\/attendance/, 'Attendance'], [/^\/board/, 'Agency board'], [/^\/diary/, 'Site diary'], [/^\/timesheet/, 'Timesheet'], [/^\/hisab/, 'Agency hisab'], [/^\/depart/, 'Depart pay'], [/^\/workers\/new/, 'New worker'], [/^\/workers\/[^/]+\/edit/, 'Edit worker'],
   [/^\/workers\/./, 'Worker'], [/^\/workers/, 'Workers'], [/^\/police/, 'Police verification'], [/^\/payouts\/statement/, 'Statement'], [/^\/payouts/, 'Payouts'], [/^\/ledger/, 'Advances / Bills / Paid'],
   [/^\/agencies/, 'Agencies'], [/^\/sites/, 'Sites'], [/^\/masters/, 'Masters'], [/^\/devices/, 'Devices'], [/^\/users/, 'Users'], [/^\/settings/, 'Settings'], [/^\/account/, 'Account'],
 ];
@@ -73,7 +74,9 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <div key={section}>
             <div className="mx-3 mb-1 mt-4 text-[11px] font-semibold text-slate-500">{section}</div>
             {items.map((i) => (
-              <NavLink key={i.to} to={i.to} end={i.end} onClick={onNavigate} className={({ isActive }) => cx('relative my-0.5 flex items-center gap-3 rounded-md px-3 py-2 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-300', isActive ? 'bg-white font-semibold text-brand-700 shadow-fluent before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[3px] before:rounded-full before:bg-brand-600' : 'hover:bg-white/60 hover:text-slate-900')}>
+              <NavLink key={i.to} to={i.to} end={i.end} onClick={onNavigate} className={({ isActive }) => cx('relative my-0.5 flex items-center gap-3 rounded-md px-3 py-2 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-300',
+                i.hot ? (isActive ? 'bg-brand-700 font-semibold text-white shadow-fluent' : 'bg-brand-600 font-semibold text-white shadow-sm hover:bg-brand-700')
+                  : isActive ? 'bg-white font-semibold text-brand-700 shadow-fluent before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[3px] before:rounded-full before:bg-brand-600' : 'hover:bg-white/60 hover:text-slate-900')}>
                 {i.icon}
                 {i.label}
               </NavLink>
