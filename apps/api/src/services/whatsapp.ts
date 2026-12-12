@@ -61,10 +61,13 @@ const call = (method: 'GET' | 'POST', url: string, params: Record<string, string
     req.end();
   });
 
+/** The service's base address: people often paste the full …/send link, so drop a trailing /send, /balance or /status. */
+export const baseUrl = (u?: string) => (u || DEFAULT_API_URL).trim().replace(/\/+$/, '').replace(/\/(send|balance|status)$/i, '');
+
 export async function sender(ignoreEnabled = false) {
   const s = await getSetting<WaStored>('whatsapp');
   const token = (s.enabled || ignoreEnabled) ? decryptSecret(s.tokenEnc) : null;
-  return token ? { apiUrl: (s.apiUrl || DEFAULT_API_URL).replace(/\/+$/, ''), token, device: s.device || undefined } : null;
+  return token ? { apiUrl: baseUrl(s.apiUrl), token, device: s.device || undefined } : null;
 }
 
 export async function connectionInfo() {

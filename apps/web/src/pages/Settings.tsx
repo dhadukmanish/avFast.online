@@ -53,7 +53,7 @@ function WhatsappSettings() {
       <div className="font-semibold">WhatsApp API</div>
       <p className="text-xs text-slate-500">Same service as AskForBooking. Without it, the app still opens WhatsApp with the message ready (free).</p>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} /> Send messages through the API</label>
-      <Field label="API URL"><input className="input" value={f.apiUrl} onChange={(e) => setF({ ...f, apiUrl: e.target.value })} /></Field>
+      <Field label="API URL" hint="Base address, e.g. https://wa.example.in/api/v1 (a pasted …/send link also works)"><input className="input" value={f.apiUrl} onChange={(e) => setF({ ...f, apiUrl: e.target.value })} /></Field>
       <Field label="API token" hint={data.tokenSet ? `Saved: ${data.tokenMasked} — leave blank to keep` : 'Not saved yet'}><input className="input" type="password" autoComplete="off" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} /></Field>
       <Field label="Device (optional)"><input className="input" value={f.device} onChange={(e) => setF({ ...f, device: e.target.value })} /></Field>
       <div className="flex flex-wrap gap-2">

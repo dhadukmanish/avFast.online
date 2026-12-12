@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { BookOpenCheck, Building2, Calculator, CalendarCheck, ClipboardList, ChevronDown, Cpu, FileText, HardHat, Home, IndianRupee, KeyRound, LayoutGrid, LogOut, Menu, ScanFace, Settings2, Shield, UserCog, Users, Wallet, X } from 'lucide-react';
+import { BookOpenCheck, HandCoins, Building2, Calculator, CalendarCheck, ClipboardList, ChevronDown, Cpu, FileText, HardHat, Home, IndianRupee, KeyRound, LayoutGrid, LogOut, Menu, ScanFace, Settings2, Shield, UserCog, Users, Wallet, X } from 'lucide-react';
 import { ROLE_NAMES } from '@afb/shared';
 import { useAuth, useSite } from '@/lib/store';
 import { queryClient } from '@/lib/api';
@@ -24,6 +24,7 @@ const NAV: { section: string; items: Item[] }[] = [
     section: 'Money',
     items: [
       { to: '/hisab', label: 'Agency hisab / khata', icon: <Calculator className="h-4 w-4" />, admin: true },
+      { to: '/depart', label: 'Depart pay', icon: <HandCoins className="h-4 w-4" />, admin: true },
       { to: '/payouts', label: 'Payouts', icon: <IndianRupee className="h-4 w-4" />, admin: true },
       { to: '/ledger', label: 'Advances / Bills / Paid', icon: <Wallet className="h-4 w-4" />, admin: true },
     ],
@@ -46,7 +47,7 @@ const NAV: { section: string; items: Item[] }[] = [
   },
 ];
 const TITLES: [RegExp, string][] = [
-  [/^\/$/, 'Dashboard'], [/^\/punch/, 'Face attendance'], [/^\/attendance/, 'Attendance'], [/^\/board/, 'Agency board'], [/^\/diary/, 'Site diary'], [/^\/hisab/, 'Agency hisab'], [/^\/workers\/new/, 'New worker'], [/^\/workers\/[^/]+\/edit/, 'Edit worker'],
+  [/^\/$/, 'Dashboard'], [/^\/punch/, 'Face attendance'], [/^\/attendance/, 'Attendance'], [/^\/board/, 'Agency board'], [/^\/diary/, 'Site diary'], [/^\/hisab/, 'Agency hisab'], [/^\/depart/, 'Depart pay'], [/^\/workers\/new/, 'New worker'], [/^\/workers\/[^/]+\/edit/, 'Edit worker'],
   [/^\/workers\/./, 'Worker'], [/^\/workers/, 'Workers'], [/^\/police/, 'Police verification'], [/^\/payouts\/statement/, 'Statement'], [/^\/payouts/, 'Payouts'], [/^\/ledger/, 'Advances / Bills / Paid'],
   [/^\/agencies/, 'Agencies'], [/^\/sites/, 'Sites'], [/^\/masters/, 'Masters'], [/^\/devices/, 'Devices'], [/^\/users/, 'Users'], [/^\/settings/, 'Settings'], [/^\/account/, 'Account'],
 ];

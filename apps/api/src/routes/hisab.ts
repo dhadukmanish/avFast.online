@@ -9,7 +9,7 @@ import { fileField } from '../lib/files';
 import { logActivity } from '../lib/util';
 import { computeRange } from '../services/compute';
 import { computeHisab, khataTotals, ratesFor } from '../services/hisab';
-import { DEFAULT_API_URL, connectionInfo, encryptSecret, decryptSecret, maskToken, sendWhatsapp, type WaStored } from '../services/whatsapp';
+import { DEFAULT_API_URL, baseUrl, connectionInfo, encryptSecret, decryptSecret, maskToken, sendWhatsapp, type WaStored } from '../services/whatsapp';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const uuid = z.string().uuid();
@@ -169,7 +169,7 @@ export default async function hisabRoutes(app: FastifyInstance) {
     const cur = await getSetting<WaStored>('whatsapp');
     const tokenEnc = b.token ? encryptSecret(b.token.trim()) : cur.tokenEnc;
     if (b.enabled && !tokenEnc) throw badRequest('Enter the WhatsApp API token first');
-    const v = { enabled: b.enabled, apiUrl: b.apiUrl || DEFAULT_API_URL, device: b.device ?? '', tokenEnc };
+    const v = { enabled: b.enabled, apiUrl: baseUrl(b.apiUrl), device: b.device ?? '', tokenEnc };
     await sql`insert into settings (key, value) values ('whatsapp', ${sql.json(v as any)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
     return { message: 'WhatsApp saved' };
   });

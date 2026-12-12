@@ -17,6 +17,7 @@ import Payouts, { Statement } from '@/pages/Payouts';
 import Ledger from '@/pages/Ledger';
 import Hisab from '@/pages/Hisab';
 import Diary from '@/pages/Diary';
+import Depart from '@/pages/Depart';
 import Agencies from '@/pages/Agencies';
 import Board from '@/pages/Board';
 import Sites from '@/pages/Sites';
@@ -61,6 +62,7 @@ export default function App() {
           <Route path="ledger" element={<AdminOnly><Ledger /></AdminOnly>} />
           <Route path="hisab" element={<AdminOnly><Hisab /></AdminOnly>} />
           <Route path="diary" element={<Diary />} />
+          <Route path="depart" element={<AdminOnly><Depart /></AdminOnly>} />
           <Route path="agencies" element={<Agencies />} />
           <Route path="sites" element={<Sites />} />
           <Route path="masters" element={<Masters />} />
