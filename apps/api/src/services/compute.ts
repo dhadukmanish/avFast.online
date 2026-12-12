@@ -29,7 +29,7 @@ export async function computeRange(f: Filters): Promise<WorkerDays[]> {
     where not p.is_deleted and p.worker_id is not null and p.punch_at >= ${fromTs} and p.punch_at < ${toTs}
     ${inList('p.site_id', f.sites)}
     ${f.workerId ? sql`and p.worker_id = ${f.workerId}` : sql``}`;
-  const overrides = await sql`select worker_id, work_date, hours, note from attendance_overrides where work_date between ${f.from} and ${f.to} ${f.workerId ? sql`and worker_id = ${f.workerId}` : sql``}`;
+  const overrides = await sql`select worker_id, work_date, hours, note, to_char(in_time, 'HH24:MI') as in_t, to_char(out_time, 'HH24:MI') as out_t from attendance_overrides where work_date between ${f.from} and ${f.to} ${f.workerId ? sql`and worker_id = ${f.workerId}` : sql``}`;
   const punchedIds = [...new Set(punches.map((p) => p.worker_id as string))];
   const workers = await sql`
     select w.id, w.code, w.name, w.photo_file, w.agency_id, a.name as agency_name, w.site_id, s.name as site_name, t.name as work_type, w.rate_type, w.rate::float as rate, w.pay_to, w.device_pin, w.status
@@ -52,8 +52,9 @@ export async function computeRange(f: Filters): Promise<WorkerDays[]> {
     for (const o of ovByWorker.get(w.id) ?? []) {
       const d = days.find((x) => x.date === o.work_date);
       // A correction of 0 h means absent: the day must not count as present even though the machine has punches (they stay saved).
-      if (d) Object.assign(d, { hours: Number(o.hours), overridden: true, note: o.note, missingOut: false, ...(Number(o.hours) > 0 ? {} : { punches: 0 }) });
-      else days.push({ date: o.work_date, first: null, last: null, punches: 0, hours: Number(o.hours), missingOut: false, overridden: true, note: o.note });
+      const times = o.in_t ? { first: o.in_t, last: o.out_t } : {}; // shown IN / OUT when the correction was set with times
+      if (d) Object.assign(d, { hours: Number(o.hours), overridden: true, note: o.note, missingOut: false, ...times, ...(Number(o.hours) > 0 ? {} : { punches: 0 }) });
+      else days.push({ date: o.work_date, first: null, last: null, punches: 0, hours: Number(o.hours), missingOut: false, overridden: true, note: o.note, ...times });
     }
     days.sort((a, b) => (a.date < b.date ? -1 : 1));
     const total = payFor(days, w.rate_type, Number(w.rate));

@@ -116,7 +116,7 @@ export default async function attendanceRoutes(app: FastifyInstance) {
     assertSite(req, w.site_id);
     if (b.hours === null) await sql`delete from attendance_overrides where worker_id = ${b.worker_id} and work_date = ${b.work_date}`;
     else await sql`insert into attendance_overrides (worker_id, work_date, hours, note, created_by) values (${b.worker_id}, ${b.work_date}, ${b.hours}, ${b.note ?? null}, ${req.auth.id})
-      on conflict (worker_id, work_date) do update set hours = excluded.hours, note = excluded.note, created_by = excluded.created_by, created_at = now()`;
+      on conflict (worker_id, work_date) do update set hours = excluded.hours, note = excluded.note, in_time = null, out_time = null, created_by = excluded.created_by, created_at = now()`;
     return { message: 'Saved' };
   });
 
@@ -129,7 +129,21 @@ export default async function attendanceRoutes(app: FastifyInstance) {
     const b = parse(z.object({
       items: z.array(z.object({ worker_id: z.string().uuid(), work_date: date })).min(1).max(5000),
       hours: z.coerce.number().min(0).max(24).nullable(), note: z.string().max(300).optional().nullable(),
+      in_time: z.string().regex(/^\d{2}:\d{2}$/).optional().nullable(), out_time: z.string().regex(/^\d{2}:\d{2}$/).optional().nullable(),
     }), req.body);
+    // IN + OUT given: hours = OUT − IN (OUT earlier than IN = next morning, night shift).
+    let inT: string | null = null;
+    let outT: string | null = null;
+    if (b.in_time || b.out_time) {
+      if (!b.in_time || !b.out_time) throw badRequest('Give both IN and OUT time');
+      const m = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+      if (m(b.in_time) > 1439 || m(b.out_time) > 1439) throw badRequest('Time is not valid');
+      let mins = m(b.out_time) - m(b.in_time);
+      if (mins <= 0) mins += 1440;
+      b.hours = Math.round((mins / 60) * 100) / 100;
+      inT = b.in_time;
+      outT = b.out_time;
+    }
     const ids = [...new Set(b.items.map((i) => i.worker_id))];
     const ws = await sql`select id, site_id from workers where id in ${sql(ids)}`;
     if (ws.length !== ids.length) throw notFound('Worker not found');
@@ -139,14 +153,14 @@ export default async function attendanceRoutes(app: FastifyInstance) {
       for (const it of b.items) {
         if (b.hours === null) n += (await tx`delete from attendance_overrides where worker_id = ${it.worker_id} and work_date = ${it.work_date} returning 1`).length;
         else {
-          await tx`insert into attendance_overrides (worker_id, work_date, hours, note, created_by) values (${it.worker_id}, ${it.work_date}, ${b.hours}, ${b.note || null}, ${req.auth.id})
-            on conflict (worker_id, work_date) do update set hours = excluded.hours, note = excluded.note, created_by = excluded.created_by, created_at = now()`;
+          await tx`insert into attendance_overrides (worker_id, work_date, hours, note, in_time, out_time, created_by) values (${it.worker_id}, ${it.work_date}, ${b.hours}, ${b.note || null}, ${inT}, ${outT}, ${req.auth.id})
+            on conflict (worker_id, work_date) do update set hours = excluded.hours, note = excluded.note, in_time = excluded.in_time, out_time = excluded.out_time, created_by = excluded.created_by, created_at = now()`;
           n++;
         }
       }
     });
-    await sql`insert into activity_log (user_id, action, detail) values (${req.auth.id}, 'attendance.bulk', ${`${b.hours === null ? 'removed corrections' : `set ${b.hours} h`} on ${n} day(s), ${ids.length} worker(s)${b.note ? ` · ${b.note}` : ''}`.slice(0, 480)})`;
-    return { message: b.hours === null ? `${n} correction(s) removed — machine hours shown again` : `${n} day(s) set to ${b.hours} h` };
+    await sql`insert into activity_log (user_id, action, detail) values (${req.auth.id}, 'attendance.bulk', ${`${b.hours === null ? 'removed corrections' : `set ${inT ? `${inT}-${outT} ` : ''}${b.hours} h`} on ${n} day(s), ${ids.length} worker(s)${b.note ? ` · ${b.note}` : ''}`.slice(0, 480)})`;
+    return { message: b.hours === null ? `${n} correction(s) removed — machine hours shown again` : `${n} day(s) set to ${inT ? `${inT} → ${outT} = ` : ''}${b.hours} h` };
   });
 
   // ---------- mobile face attendance ----------

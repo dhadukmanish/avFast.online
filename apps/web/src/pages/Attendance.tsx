@@ -291,23 +291,39 @@ function BulkBar({ sel, onDone }: { sel: Set<string>; onDone: () => void }) {
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: () => api.get<any>('/api/settings') });
   const dayHours = Number(settings?.attendance?.dayHours) > 0 ? Number(settings.attendance.dayHours) : 10;
   const [hours, setHours] = useState('');
+  const [inT, setInT] = useState('');
+  const [outT, setOutT] = useState('');
   const [note, setNote] = useState('');
   const save = useSave({ invalidate: ['register', 'daily', 'hisab', 'depart', 'payouts'], onSuccess: (r: any) => { alert(r.message); onDone(); } });
   const items = [...sel].map((k) => { const [worker_id, work_date] = k.split('|'); return { worker_id, work_date }; });
   const workers = new Set(items.map((i) => i.worker_id)).size;
-  const run = (h: number | null, label: string) => {
+  const run = (h: number | null, label: string, times?: { in_time: string; out_time: string }) => {
     if (!confirm(`${label} for ${items.length} day(s) of ${workers} worker(s)?${h === null ? '' : '\n\nMachine punches stay saved; you can undo with "Back to machine".'}`)) return;
-    save.mutate({ method: 'put', url: '/api/attendance/overrides/bulk', body: { items, hours: h, note: note || null } });
+    save.mutate({ method: 'put', url: '/api/attendance/overrides/bulk', body: { items, hours: h, note: note || null, ...times } });
   };
+  const span = (() => {
+    if (!inT || !outT) return null;
+    const m = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+    let x = m(outT) - m(inT);
+    if (x <= 0) x += 1440;
+    return Math.round((x / 60) * 100) / 100;
+  })();
   return (
     <div className="fixed inset-x-0 bottom-16 z-30 flex justify-center px-3 lg:bottom-4 lg:pl-60 print:hidden">
-      <div className="flex w-full max-w-4xl flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-3 py-2 text-sm text-white shadow-2xl">
+      <div className="flex w-full max-w-5xl flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-3 py-2 text-sm text-white shadow-2xl">
         <span className="font-semibold">{items.length} day(s) · {workers} worker(s)</span>
         <button className="rounded-full bg-emerald-500 px-3 py-1 text-xs font-semibold hover:bg-emerald-400" disabled={save.isPending} onClick={() => run(dayHours, `Set full day (${dayHours} h)`)}><Check className="mr-1 inline h-3.5 w-3.5" />Full day {dayHours}h</button>
         <button className="rounded-full bg-sky-500 px-3 py-1 text-xs font-semibold hover:bg-sky-400" disabled={save.isPending} onClick={() => run(dayHours / 2, `Set half day (${dayHours / 2} h)`)}>Half day {dayHours / 2}h</button>
         <span className="flex items-center gap-1">
           <input className="w-16 rounded-full bg-white/10 px-2 py-1 text-right text-xs text-white placeholder:text-white/50 outline-none ring-1 ring-white/20 focus:ring-white/60" inputMode="decimal" placeholder="hours" value={hours} onChange={(e) => setHours(e.target.value.replace(/[^0-9.]/g, ''))} />
           <button className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold hover:bg-white/25 disabled:opacity-40" disabled={save.isPending || hours === '' || Number(hours) > 24} onClick={() => run(Number(hours), `Set ${hours} h`)}>Set</button>
+        </span>
+        <span className="flex items-center gap-1 rounded-full bg-white/10 py-0.5 pl-2 pr-0.5 ring-1 ring-white/20">
+          <span className="text-[11px] text-white/70">IN</span>
+          <input type="time" className="rounded bg-transparent px-1 text-xs text-white outline-none [color-scheme:dark]" value={inT} onChange={(e) => setInT(e.target.value)} />
+          <span className="text-[11px] text-white/70">OUT</span>
+          <input type="time" className="rounded bg-transparent px-1 text-xs text-white outline-none [color-scheme:dark]" value={outT} onChange={(e) => setOutT(e.target.value)} />
+          <button className="rounded-full bg-violet-500 px-3 py-1 text-xs font-semibold hover:bg-violet-400 disabled:opacity-40" disabled={save.isPending || span == null} title={span != null ? `${span} h` : 'Give IN and OUT time'} onClick={() => run(span, `Set IN ${inT} → OUT ${outT} (${span} h)`, { in_time: inT, out_time: outT })}>Set IN/OUT{span != null ? ` · ${span}h` : ''}</button>
         </span>
         <button className="rounded-full bg-rose-500 px-3 py-1 text-xs font-semibold hover:bg-rose-400" disabled={save.isPending} onClick={() => run(0, 'Mark absent (0 h)')}>Absent</button>
         <button className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold hover:bg-white/25" disabled={save.isPending} onClick={() => run(null, 'Remove corrections (back to machine hours)')}><RotateCcw className="mr-1 inline h-3.5 w-3.5" />Back to machine</button>
