@@ -240,7 +240,7 @@ function Log() {
               {p.selfie_file ? <a href={fileUrl(p.selfie_file)} target="_blank" rel="noreferrer"><img src={fileUrl(p.selfie_file)} className="h-10 w-10 rounded object-cover" alt="" loading="lazy" /></a> : <span className="h-10 w-10 rounded bg-slate-100" />}
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-semibold">{p.worker_name ?? `Device ID ${p.device_pin}`}</div>
-                <div className="truncate text-xs text-slate-500">{[p.source === 'device' ? p.device_name ?? 'Device' : p.source === 'mobile' ? `Mobile by ${p.by_name ?? ''}` : `Manual by ${p.by_name ?? ''}`, p.site_name, p.distance_m != null ? `${p.distance_m} m from site` : null].filter(Boolean).join(' · ')}</div>
+                <div className="truncate text-xs text-slate-500">{[p.source === 'device' ? p.device_name ?? 'Device' : p.source === 'mobile' ? `Mobile by ${p.by_name ?? ''}` : p.source === 'import' ? 'Imported (eSSL Excel)' : `Manual by ${p.by_name ?? ''}`, p.site_name, p.distance_m != null ? `${p.distance_m} m from site` : null].filter(Boolean).join(' · ')}</div>
               </div>
               <div className="text-right">
                 <div className="text-sm tabular-nums">{t(p.punch_at)}</div>
