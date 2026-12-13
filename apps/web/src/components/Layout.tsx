@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { BookOpenCheck, Table2, HandCoins, Building2, Calculator, CalendarCheck, ClipboardList, ChevronDown, Cpu, FileText, HardHat, Home, IndianRupee, KeyRound, LayoutGrid, LogOut, Menu, ScanFace, Settings2, Shield, UserCog, Users, Wallet, X } from 'lucide-react';
+import { BookOpenCheck, UserPlus, Table2, HandCoins, Building2, Calculator, CalendarCheck, ClipboardList, ChevronDown, Cpu, FileText, HardHat, Home, IndianRupee, KeyRound, LayoutGrid, LogOut, Menu, ScanFace, Settings2, Shield, UserCog, Users, Wallet, X } from 'lucide-react';
 import { ROLE_NAMES } from '@afb/shared';
 import { useAuth, useSite } from '@/lib/store';
 import { queryClient } from '@/lib/api';
@@ -87,6 +87,17 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+/** Quick way to Spot registration from every screen (people who can add workers). */
+function SpotButton() {
+  const role = useAuth((s) => s.session?.user.role);
+  if (!role || role === 'viewer') return null;
+  return (
+    <NavLink to="/workers/spot" title="Spot registration — add many workers at once" className={({ isActive }) => cx('inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold shadow-sm transition', isActive ? 'bg-brand-700 text-white' : 'bg-brand-600 text-white hover:bg-brand-700')}>
+      <UserPlus className="h-4 w-4" /><span className="hidden sm:inline">Spot registration</span>
+    </NavLink>
+  );
+}
+
 /** The site this app runs for (fixed; renamed in Settings → Site). */
 function SiteName() {
   const name = useAuth((s) => s.session?.main_site?.name);
@@ -167,6 +178,7 @@ export function AppLayout() {
             <div className="truncate text-base font-bold text-slate-900">{title}</div>
           </div>
           <div className="flex items-center gap-1.5">
+            <SpotButton />
             <SiteName />
             <UserMenu />
           </div>
