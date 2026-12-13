@@ -118,9 +118,7 @@ export function AgencyForm({ value, onClose }: { value: typeof AGENCY_BLANK & { 
                     <option value="machine">From machine</option><option value="supervisor">Supervisor counts</option>
                   </select>
                 )}
-              <select className="input col-span-1 sm:col-span-11" value={r.site_id ?? ''} onChange={(e) => setRate(i, { site_id: e.target.value || null })}>
-                <option value="">All sites</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
+              <div className="col-span-1 sm:col-span-11" />
               <button type="button" className="btn-ghost btn-sm justify-self-end text-red-600" onClick={() => setRates(rates.filter((_, j) => j !== i))} aria-label="Remove line"><Trash2 className="h-4 w-4" /></button>
             </div>
           ))}

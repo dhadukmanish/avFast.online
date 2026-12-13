@@ -22,7 +22,13 @@ export const useWorkers = (f: { site_id?: string; agency_id?: string; status?: s
   useQuery({ queryKey: ['workers', f], queryFn: () => api.get<any[]>(`/api/workers${qs(f)}`) });
 
 /** Header site picker value. */
-export const useSiteId = () => useSite((s) => s.siteId);
+// One-site installation: every screen works on the main site (Settings → Site); the old header picker is gone.
+export const useSiteId = () => {
+  const main = useAuth((s) => s.session?.main_site?.id);
+  const picked = useSite((s) => s.siteId);
+  return main ?? picked;
+};
+export const useMainSite = () => useAuth((s) => s.session?.main_site ?? null);
 
 /** Uploaded file URL usable in <img src>. */
 export const fileUrl = (key?: string | null) => (key ? `/api/files/${key}?t=${encodeURIComponent(useAuth.getState().token ?? '')}` : '');

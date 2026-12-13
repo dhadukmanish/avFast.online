@@ -132,7 +132,6 @@ function Workers({ h }: { h: any }) {
     { key: 'code', header: 'Code', cell: (w) => w.code, sort: (w) => w.code },
     { key: 'name', header: 'Name', cell: (w) => <b>{w.name}</b>, sort: (w) => w.name },
     { key: 'type', header: 'Work', cell: (w) => w.work_type ?? '—', sort: (w) => w.work_type },
-    { key: 'site', header: 'Site', cell: (w) => w.site_name ?? '—', sort: (w) => w.site_name },
     { key: 'present', header: 'Present days', cell: (w) => w.present, sort: (w) => w.present, className: 'text-right', total: (r) => sumBy(r, (w) => w.present) },
     { key: 'hours', header: 'Hours', cell: (w) => n2(w.hours), sort: (w) => w.hours, className: 'text-right', total: (r) => n2(sumBy(r, (w) => w.hours)) },
     { key: 'days', header: `Days (÷${h.day_hours})`, cell: (w) => n2(w.days), sort: (w) => w.days, className: 'text-right', total: (r) => n2(sumBy(r, (w) => w.days)) },

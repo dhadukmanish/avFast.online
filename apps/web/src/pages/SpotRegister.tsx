@@ -86,15 +86,10 @@ export default function SpotRegister() {
         </div>
       </div>
 
-      <div className="grid gap-2 rounded-xl bg-white p-3 shadow-fluent sm:grid-cols-2">
+      <div className="rounded-xl bg-white p-3 shadow-fluent">
         <label className="block"><span className="label">Agency *</span>
           <select className={cx('input font-semibold', !agencyId && 'ring-2 ring-brand-300')} value={agencyId} onChange={(e) => setAgencyId(e.target.value)}>
             <option value="">Select agency…</option>{agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
-        </label>
-        <label className="block"><span className="label">Site *</span>
-          <select className="input" value={siteId} onChange={(e) => setSiteId(e.target.value)}>
-            <option value="">Select site…</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
       </div>

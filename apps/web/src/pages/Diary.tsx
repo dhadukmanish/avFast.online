@@ -52,16 +52,11 @@ export default function Diary() {
   return (
     <div className="mx-auto max-w-2xl space-y-3 pb-20">
       <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white p-2 shadow-fluent">
-        {(sites.length > 1 || !siteId) && (
-          <select className="input !w-auto flex-1" value={siteId} onChange={(e) => setSiteId(e.target.value)}>
-            <option value="">Select site…</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        )}
         <button className="rounded-full p-1.5 ring-1 ring-slate-200" onClick={() => setDate(addDays(date, -1))} aria-label="Previous day"><ChevronLeft className="h-4 w-4" /></button>
         <div className="w-40"><DateInput value={date} onChange={setDate} /></div>
         <button className="rounded-full p-1.5 ring-1 ring-slate-200 disabled:opacity-40" disabled={date >= todayIST()} onClick={() => setDate(addDays(date, 1))} aria-label="Next day"><ChevronRight className="h-4 w-4" /></button>
       </div>
-      {!siteId ? <Empty title="Select a site" /> : q.isLoading || !q.data ? <Loading /> : !q.data.agencies.length ? (
+      {!siteId ? <Empty title="No site set" text="Admin: Settings → Site name." /> : q.isLoading || !q.data ? <Loading /> : !q.data.agencies.length ? (
         <div className="card"><Empty title="No agency has a payout setting for this site" text="Admin: Agencies → Edit → Payout setting." /></div>
       ) : q.data.agencies.map((a: any) => (
         <div key={a.id} className="rounded-xl bg-white px-3 py-2.5 shadow-fluent">

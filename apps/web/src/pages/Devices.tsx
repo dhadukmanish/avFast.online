@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Cpu, Download, Users } from 'lucide-react';
 import { api, useSave } from '@/lib/api';
-import { useSites } from '@/lib/hooks';
+import { useMainSite, useSites } from '@/lib/hooks';
 import { Badge, Empty, Field, Loading, Modal, PageHeader } from '@/components/ui';
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'never');
@@ -10,7 +10,8 @@ const online = (iso: string | null) => !!iso && Date.now() - Date.parse(iso) < 3
 
 export default function Devices() {
   const { data, isLoading } = useQuery({ queryKey: ['devices'], queryFn: () => api.get<any[]>('/api/devices'), refetchInterval: 30_000 });
-  const sites = useSites().data ?? [];
+  const sites = useSites(true).data ?? [];
+  const main = useMainSite();
   const save = useSave({ invalidate: ['devices'], success: 'Saved' });
   const [users, setUsers] = useState<any>(null);
   const [add, setAdd] = useState(false);
@@ -41,7 +42,8 @@ export default function Devices() {
               </div>
               <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
                 <Field label="Name"><input className="input" defaultValue={d.name} onBlur={(e) => e.target.value !== d.name && save.mutate({ method: 'put', url: `/api/devices/${d.id}`, body: { name: e.target.value } })} /></Field>
-                <Field label="Site"><select className="input" value={d.site_id ?? ''} onChange={(e) => save.mutate({ method: 'put', url: `/api/devices/${d.id}`, body: { site_id: e.target.value || null } })}><option value="">— choose site —</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+                <Field label="Site">{d.site_id ? <div className="input flex items-center text-slate-600">{sites.find((s) => s.id === d.site_id)?.name ?? '—'}</div>
+                  : main ? <button className="btn-secondary w-full" onClick={() => save.mutate({ method: 'put', url: `/api/devices/${d.id}`, body: { site_id: main.id } })}>Use for {main.name}</button> : <div className="input text-slate-400">Set the site in Settings</div>}</Field>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button className="btn-secondary btn-sm" onClick={() => save.mutate({ method: 'post', url: `/api/devices/${d.id}/command`, body: { kind: 'pull_logs' } })}><Download className="h-3.5 w-3.5" /> Pull old logs</button>

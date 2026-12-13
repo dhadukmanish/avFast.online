@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
 import { api, errText } from '@/lib/api';
 import { toast, useSite } from '@/lib/store';
-import { useAgencies, useSites, useWorkTypes, useIsAdmin } from '@/lib/hooks';
+import { useAgencies, useMainSite, useWorkTypes, useIsAdmin } from '@/lib/hooks';
 import { DateInput } from '@/components/DateInput';
 import { ImagePick } from '@/components/Upload';
 import { Field, Loading, Spinner } from '@/components/ui';
@@ -46,14 +46,14 @@ export default function WorkerForm() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const headerSite = useSite((s) => s.siteId);
+  const mainSiteId = useMainSite()?.id ?? '';
   const isAdmin = useIsAdmin();
-  const sites = useSites().data ?? [];
   const agencies = useAgencies().data ?? [];
   const workTypes = useWorkTypes();
   const existing = useQuery({ queryKey: ['worker', id], queryFn: () => api.get<any>(`/api/workers/${id}`), enabled: !!id });
   const [sp] = useSearchParams();
   // From Attendance → Unlinked IDs: device ID, the name typed on the machine and the site come pre-filled.
-  const [f, setF] = useState<Form>({ ...EMPTY, site_id: sp.get('site') || headerSite, device_pin: sp.get('pin') ?? '', name: sp.get('name') ?? '' });
+  const [f, setF] = useState<Form>({ ...EMPTY, site_id: sp.get('site') || mainSiteId || headerSite, device_pin: sp.get('pin') ?? '', name: sp.get('name') ?? '' });
   const [docs, setDocs] = useState<Partial<Record<DocKind, string | null>>>({});
   const [busy, setBusy] = useState(false);
   const [newType, setNewType] = useState('');
@@ -92,10 +92,10 @@ export default function WorkerForm() {
 
   const save = async () => {
     if (!f.name.trim()) return toast.error('Enter the worker name');
-    if (!f.site_id) return toast.error('Select the site');
+    if (!f.site_id && !mainSiteId) return toast.error('Set the site name in Settings first');
     setBusy(true);
     try {
-      const body: Record<string, unknown> = { ...f, rate: f.rate === '' ? 0 : Number(f.rate), work_type_id: f.work_type_id ? Number(f.work_type_id) : null, agency_id: f.agency_id || null, site_id: f.site_id || null };
+      const body: Record<string, unknown> = { ...f, rate: f.rate === '' ? 0 : Number(f.rate), work_type_id: f.work_type_id ? Number(f.work_type_id) : null, agency_id: f.agency_id || null, site_id: f.site_id || mainSiteId || null };
       if (!isAdmin) delete body.rate;
       const w = id ? await api.put<{ id: string }>(`/api/workers/${id}`, body) : await api.post<{ id: string }>('/api/workers', body);
       const old: Record<string, string> = {};
@@ -136,8 +136,7 @@ export default function WorkerForm() {
         <Field label="Address in Surat" className="sm:col-span-2"><textarea className="input" rows={2} value={f.surat_address} onChange={set('surat_address')} /></Field>
       </Section>
 
-      <Section title="2. Work" sub="Site, agency, type of work, device ID" open>
-        <Field label="Site" required><select className="input" value={f.site_id} onChange={set('site_id')}><option value="">Select…</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+      <Section title="2. Work" sub="Agency, type of work, device ID" open>
         <Field label="Agency / labour contractor"><select className="input" value={f.agency_id} onChange={(e) => setF((p) => ({ ...p, agency_id: e.target.value, pay_to: e.target.value ? p.pay_to : 'worker' }))}><option value="">Direct (no agency)</option>{agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
         <Field label="Type of work">
           <select className="input" value={f.work_type_id} onChange={set('work_type_id')}><option value="">Select…</option>{(workTypes.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>

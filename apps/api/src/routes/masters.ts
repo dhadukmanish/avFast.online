@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { sql, inList } from '../db';
+import { mainSite, sql, inList } from '../db';
 import { parse } from '../lib/validate';
 import { requireAdmin } from '../lib/auth';
 import { badRequest, notFound } from '../lib/errors';
@@ -161,6 +161,17 @@ export default async function masterRoutes(app: FastifyInstance) {
 
   // Settings
   app.get('/api/settings', async () => Object.fromEntries((await sql`select key, value from settings`).map((r) => [r.key, r.value])));
+  /** Settings → Site: the one site of this installation, and its name. */
+  app.get('/api/settings/site', async () => mainSite());
+  app.put('/api/settings/site', async (req) => {
+    requireAdmin(req);
+    const b = parse(z.object({ name: z.string().trim().min(2).max(120) }), req.body);
+    const cur = await mainSite();
+    if (!cur) throw badRequest('No site yet: add one under Sites');
+    await sql`update sites set name = ${b.name} where id = ${cur.id}`;
+    await sql`insert into settings (key, value) values ('site', ${sql.json({ site_id: cur.id })}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
+    return { message: 'Site name saved', id: cur.id, name: b.name };
+  });
   app.put('/api/settings/:key', async (req: FastifyRequest<{ Params: { key: string } }>) => {
     requireAdmin(req);
     if (!['org', 'attendance'].includes(req.params.key)) throw badRequest('Unknown setting');

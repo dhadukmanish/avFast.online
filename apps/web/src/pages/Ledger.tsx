@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { fmtDate, money, todayIST } from '@afb/shared';
 import { api, qs, useSave } from '@/lib/api';
-import { useAgencies, useSiteId, useSites, useWorkers } from '@/lib/hooks';
+import { useAgencies, useSiteId, useWorkers } from '@/lib/hooks';
 import { DateInput } from '@/components/DateInput';
 import { RangePicker, useRange } from '@/components/RangePicker';
 import { Empty, Field, Loading, Modal, Spinner, Tabs } from '@/components/ui';
@@ -49,7 +49,6 @@ export default function Ledger() {
 function AddEntry({ kind, onClose }: { kind: Kind; onClose: () => void }) {
   const siteId = useSiteId();
   const agencies = useAgencies().data ?? [];
-  const sites = useSites().data ?? [];
   const workers = useWorkers({ site_id: siteId || undefined }).data ?? [];
   const [to, setTo] = useState<'agency' | 'worker'>('agency');
   const [f, setF] = useState<Record<string, string>>({ date: todayIST(), agency_id: '', worker_id: '', site_id: siteId, amount: '', note: '', description: '', quantity: '', unit: '', rate: '', mode: 'cash', reference: '' });
@@ -74,7 +73,6 @@ function AddEntry({ kind, onClose }: { kind: Kind; onClose: () => void }) {
           ? <Field label="Agency"><select className="input" value={f.agency_id} onChange={set('agency_id')}><option value="">Select…</option>{agencies.map((a) => <option key={a.id} value={a.id}>{a.name}{a.contract_type === 'lumpsum' ? ' (lumpsum)' : ''}</option>)}</select></Field>
           : <Field label="Worker"><select className="input" value={f.worker_id} onChange={set('worker_id')}><option value="">Select…</option>{workers.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></Field>}
         <Field label="Date"><DateInput value={f.date} onChange={(v) => setF((p) => ({ ...p, date: v }))} /></Field>
-        <Field label="Site"><select className="input" value={f.site_id} onChange={set('site_id')}><option value="">—</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
         {kind === 'work-bills' && <>
           <Field label="Work description" className="sm:col-span-2"><input className="input" value={f.description} onChange={set('description')} placeholder="e.g. 3rd floor slab shuttering" /></Field>
           <div className="grid grid-cols-3 gap-2 sm:col-span-2">

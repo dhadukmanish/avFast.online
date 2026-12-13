@@ -4,6 +4,8 @@ export interface Session {
   user: { id: string; name: string; username: string; role: 'admin' | 'supervisor' | 'viewer' };
   sites: { id: string; name: string }[];
   org: { name?: string; address?: string; phone?: string };
+  /** The one site this installation runs for (no site pickers in the app). */
+  main_site?: { id: string; name: string } | null;
 }
 const TOKEN = 'avf.token';
 const SITE = 'avf.site';

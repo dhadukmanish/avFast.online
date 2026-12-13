@@ -34,7 +34,6 @@ const NAV: { section: string; items: Item[] }[] = [
     section: 'Masters',
     items: [
       { to: '/agencies', label: 'Agencies', icon: <Users className="h-4 w-4" /> },
-      { to: '/sites', label: 'Sites', icon: <Building2 className="h-4 w-4" /> },
       { to: '/masters', label: 'Company / Client / Work', icon: <LayoutGrid className="h-4 w-4" /> },
     ],
   },
@@ -88,7 +87,13 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-/** Site filter for every screen: all my sites, or one. */
+/** The site this app runs for (fixed; renamed in Settings → Site). */
+function SiteName() {
+  const name = useAuth((s) => s.session?.main_site?.name);
+  return name ? <span className="hidden max-w-[220px] truncate rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-700 shadow-sm sm:inline-flex sm:items-center sm:gap-1.5"><Building2 className="h-3.5 w-3.5 text-brand-600" />{name}</span> : null;
+}
+
+/** Old site filter (kept for a future multi-site setup; not shown). */
 export function SitePicker() {
   const sites = useAuth((s) => s.session?.sites ?? []);
   const { siteId, setSite } = useSite();
@@ -162,7 +167,7 @@ export function AppLayout() {
             <div className="truncate text-base font-bold text-slate-900">{title}</div>
           </div>
           <div className="flex items-center gap-1.5">
-            <SitePicker />
+            <SiteName />
             <UserMenu />
           </div>
         </header>

@@ -18,6 +18,7 @@ export default function Settings() {
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <PageHeader title="Settings" />
+      <SiteSetting />
       <div className="card space-y-3 p-4">
         <div className="font-semibold">Organisation</div>
         <Field label="Name"><input className="input" value={org.name ?? ''} onChange={(e) => setOrg({ ...org, name: e.target.value })} /></Field>
@@ -92,6 +93,24 @@ export function Account() {
       <Field label="Current password"><input className="input" type="password" value={f.current} onChange={(e) => setF({ ...f, current: e.target.value })} /></Field>
       <Field label="New password"><input className="input" type="password" value={f.next} onChange={(e) => setF({ ...f, next: e.target.value })} /></Field>
       <button className="btn-primary w-full" disabled={busy || f.next.length < 6} onClick={submit}>{busy && <Spinner />} Save</button>
+    </div>
+  );
+}
+
+/** The one site this app runs for. The name shows on every screen and on forms; there is no site picker elsewhere. */
+function SiteSetting() {
+  const { data, refetch } = useQuery({ queryKey: ['main-site'], queryFn: () => api.get<{ id: string; name: string } | null>('/api/settings/site') });
+  const [name, setName] = useState('');
+  const session = useAuth((s) => s.session);
+  const setSession = useAuth((s) => s.setSession);
+  useEffect(() => { if (data) setName(data.name); }, [data]);
+  const save = useSave({ success: 'Site name saved', onSuccess: (r: any) => { refetch(); if (session) setSession({ ...session, main_site: { id: r.id, name: r.name } }); } });
+  return (
+    <div className="card space-y-3 p-4">
+      <div className="font-semibold">Site</div>
+      <p className="text-xs text-slate-500">This app runs for one site. Every screen uses it — there is no site to choose anywhere else.</p>
+      <Field label="Site name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. GUJARAT JHM HOTEL" /></Field>
+      <button className="btn-primary" disabled={save.isPending || name.trim().length < 2 || name.trim() === data?.name} onClick={() => save.mutate({ method: 'put', url: '/api/settings/site', body: { name: name.trim() } })}>Save</button>
     </div>
   );
 }

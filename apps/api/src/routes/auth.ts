@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { sql, getSetting } from '../db';
+import { mainSite, sql, getSetting } from '../db';
 import { parse } from '../lib/validate';
 import { badRequest, HttpError, unauthorized } from '../lib/errors';
 import { logActivity } from '../lib/util';
@@ -13,7 +13,7 @@ export async function session(userId: string) {
   const sites = u.role === 'admin' || u.all_sites
     ? await sql`select id, name from sites where is_active order by name`
     : await sql`select s.id, s.name from sites s join user_sites us on us.site_id = s.id where us.user_id = ${userId} and s.is_active order by s.name`;
-  return { user: { id: u.id, username: u.username, name: u.name, role: u.role }, sites, org: await getSetting('org') };
+  return { user: { id: u.id, username: u.username, name: u.name, role: u.role }, sites, org: await getSetting('org'), main_site: await mainSite() };
 }
 
 export default async function authRoutes(app: FastifyInstance) {

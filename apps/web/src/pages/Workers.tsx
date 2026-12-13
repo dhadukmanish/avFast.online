@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { UserPlus, HardHat, Plus, ScanFace, X } from 'lucide-react';
 import { useSave } from '@/lib/api';
-import { useAgencies, useCan, useIsAdmin, useSiteId, useSites, useWorkTypes, useWorkers } from '@/lib/hooks';
+import { useAgencies, useCan, useIsAdmin, useSiteId, useWorkTypes, useWorkers } from '@/lib/hooks';
 import { downloadCsv } from '@/lib/files';
 import { Avatar } from '@/components/Timesheet';
 import { DataTable, type Column } from '@/components/DataTable';
@@ -40,7 +40,6 @@ export default function Workers() {
     ) },
     { key: 'agency', header: 'Agency', sort: (w) => w.agency_name ?? '', cell: (w) => w.agency_name ?? <span className="text-amber-700">— not set —</span> },
     { key: 'work', header: 'Work', sort: (w) => w.work_type ?? '', cell: (w) => w.work_type ?? <span className="text-slate-400">—</span> },
-    { key: 'site', header: 'Site', sort: (w) => w.site_name ?? '', cell: (w) => <span className="text-xs">{w.site_name ?? '—'}</span> },
     ...(isAdmin ? [{ key: 'rate', header: 'Rate', sort: (w: any) => Number(w.rate), cell: (w: any) => (Number(w.rate) ? `₹${Number(w.rate)}/${w.rate_type === 'day' ? 'day' : 'hr'}` : <span className="text-slate-400">—</span>), className: 'text-right tabular-nums', headClassName: 'text-right' }] : []),
     { key: 'pay', header: 'Paid to', sort: (w) => w.pay_to, cell: (w) => <span className="text-xs">{w.pay_to === 'agency' ? 'Agency' : 'Worker'}</span> },
     { key: 'police', header: 'Police', sort: (w) => w.police_status, cell: (w) => <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', POLICE[w.police_status])}>{w.police_status}</span> },
@@ -105,7 +104,6 @@ export default function Workers() {
 function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => void }) {
   const agencies = useAgencies().data ?? [];
   const types = useWorkTypes().data ?? [];
-  const sites = useSites().data ?? [];
   const isAdmin = useIsAdmin();
   const KEEP = '__keep';
   const [rm, setRm] = useState(false);
@@ -130,7 +128,6 @@ function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Agency" className="sm:col-span-2"><select className="input" value={f.agency_id} onChange={set('agency_id')}>{keep}<option value="">No agency (direct)</option>{agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
         <Field label="Type of work"><select className="input" value={f.work_type_id} onChange={set('work_type_id')}>{keep}<option value="">— none —</option>{types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
-        <Field label="Site"><select className="input" value={f.site_id} onChange={set('site_id')}>{keep}{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
         <Field label="Paid to" hint={f.agency_id !== KEEP && f.agency_id ? 'Choosing an agency sets this to Agency' : undefined}><select className="input" value={f.pay_to} onChange={set('pay_to')}>{keep}<option value="agency">Agency</option><option value="worker">Worker directly</option></select></Field>
         <Field label="Employment"><select className="input" value={f.employment_type} onChange={set('employment_type')}>{keep}<option value="contract">Contract based</option><option value="permanent">Permanent</option></select></Field>
         {isAdmin && <>
