@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { HardHat, Plus, ScanFace, X } from 'lucide-react';
+import { UserPlus, HardHat, Plus, ScanFace, X } from 'lucide-react';
 import { useSave } from '@/lib/api';
 import { useAgencies, useCan, useIsAdmin, useSiteId, useSites, useWorkTypes, useWorkers } from '@/lib/hooks';
 import { downloadCsv } from '@/lib/files';
@@ -52,6 +52,7 @@ export default function Workers() {
     <div>
       <PageHeader title="Workers" subtitle={`${list.length} shown${sel.length ? ` · ${sel.length} selected` : ''}`} actions={<>
         <button className="btn-secondary" onClick={() => downloadCsv('workers.csv', list, [{ key: 'device_pin', label: 'Device ID' }, { key: 'code', label: 'Code' }, { key: 'name', label: 'Name' }, { key: 'mobile', label: 'Mobile' }, { key: 'agency_name', label: 'Agency' }, { key: 'site_name', label: 'Site' }, { key: 'work_type', label: 'Work' }, { key: 'rate_type', label: 'Rate type' }, { key: 'rate', label: 'Rate' }, { key: 'pay_to', label: 'Paid to' }, { key: 'police_status', label: 'Police' }])}>Export</button>
+        {can('write') && <Link to="/workers/spot" className="btn-secondary"><UserPlus className="h-4 w-4" /> Spot registration</Link>}
         {can('write') && <Link to="/workers/new" className="btn-primary"><Plus className="h-4 w-4" /> Add worker</Link>}
       </>} />
       <div className="mb-3 grid gap-2 sm:grid-cols-[1fr_200px_140px]">

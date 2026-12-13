@@ -48,7 +48,7 @@ const NAV: { section: string; items: Item[] }[] = [
   },
 ];
 const TITLES: [RegExp, string][] = [
-  [/^\/$/, 'Dashboard'], [/^\/punch/, 'Face attendance'], [/^\/attendance/, 'Attendance'], [/^\/board/, 'Agency board'], [/^\/diary/, 'Site diary'], [/^\/timesheet/, 'Timesheet'], [/^\/hisab/, 'Agency hisab'], [/^\/depart/, 'Depart pay'], [/^\/workers\/new/, 'New worker'], [/^\/workers\/[^/]+\/edit/, 'Edit worker'],
+  [/^\/$/, 'Dashboard'], [/^\/punch/, 'Face attendance'], [/^\/attendance/, 'Attendance'], [/^\/board/, 'Agency board'], [/^\/diary/, 'Site diary'], [/^\/timesheet/, 'Timesheet'], [/^\/hisab/, 'Agency hisab'], [/^\/depart/, 'Depart pay'], [/^\/workers\/new/, 'New worker'], [/^\/workers\/spot/, 'Spot registration'], [/^\/workers\/[^/]+\/edit/, 'Edit worker'],
   [/^\/workers\/./, 'Worker'], [/^\/workers/, 'Workers'], [/^\/police/, 'Police verification'], [/^\/payouts\/statement/, 'Statement'], [/^\/payouts/, 'Payouts'], [/^\/ledger/, 'Advances / Bills / Paid'],
   [/^\/agencies/, 'Agencies'], [/^\/sites/, 'Sites'], [/^\/masters/, 'Masters'], [/^\/devices/, 'Devices'], [/^\/users/, 'Users'], [/^\/settings/, 'Settings'], [/^\/account/, 'Account'],
 ];

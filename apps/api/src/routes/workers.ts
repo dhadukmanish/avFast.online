@@ -158,6 +158,68 @@ export default async function workerRoutes(app: FastifyInstance) {
     return { message: `Name sent to ${sent.length} machine(s)${skipped.length ? ` · skipped ${skipped.join(', ')} (admin there or user list not read)` : ''}` };
   });
 
+  /** Next Device ID that no worker (not left), machine user or punch uses (preview for spot registration). */
+  app.get('/api/workers/next-device-id', async () => ({ next: (await maxPin(sql)) + 1 }));
+
+  /**
+   * Spot registration: many new workers of one agency at once — only name (+ mobile). Device IDs are the next free
+   * numbers; work type / pay settings follow the agency's existing workers. send = also put ID + name on the site's machines.
+   */
+  app.post('/api/workers/spot', async (req) => {
+    if (req.auth.role === 'viewer') throw badRequest('View-only access');
+    const b = parse(z.object({
+      agency_id: z.string().uuid(), site_id: z.string().uuid(), send: z.boolean().default(false),
+      rows: z.array(z.object({ name: z.string().trim().min(1).max(120), mobile: z.string().trim().max(20).optional().nullable() })).min(1).max(300),
+    }), req.body);
+    assertSite(req, b.site_id);
+    const [ag] = await sql`select id, name from agencies where id = ${b.agency_id}`;
+    if (!ag) throw notFound('Agency not found');
+    for (const r of b.rows) {
+      const m = (r.mobile ?? '').replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '');
+      if (m && m.length !== 10) throw badRequest(`Mobile of ${r.name} must be 10 digits`);
+      r.mobile = m || null;
+    }
+    // Defaults copied from how this agency's workers are set up today (most common).
+    const [def] = await sql`select work_type_id, pay_to, rate_type, rate from workers where agency_id = ${b.agency_id} and status = 'active'
+      group by 1, 2, 3, 4 order by count(*) desc limit 1`;
+    const [awt] = def ? [def] : await sql`select work_type_id from agency_work_types where agency_id = ${b.agency_id} limit 1`;
+    const made = await sql.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(424242)`;
+      let next = (await maxPin(tx)) + 1;
+      const out: { id: string; code: string; name: string; mobile: string | null; device_pin: string }[] = [];
+      for (const r of b.rows) {
+        const row = {
+          name: r.name, mobile: r.mobile, agency_id: b.agency_id, site_id: b.site_id, device_pin: String(next++), status: 'active',
+          work_type_id: awt?.work_type_id ?? null, pay_to: def?.pay_to ?? 'agency', rate_type: def?.rate_type ?? 'day', rate: def?.rate ?? 0,
+          joined_on: new Date(Date.now() + 19800000).toISOString().slice(0, 10), created_by: req.auth.id,
+        };
+        const [w] = await tx`insert into workers ${tx(row)} returning id, code, name, mobile, device_pin`;
+        out.push(w as any);
+      }
+      return out;
+    });
+    let sent = 0;
+    const skipped: string[] = [];
+    if (b.send) {
+      const devs = await sql`select id, serial_no from devices where site_id = ${b.site_id} and is_active`;
+      if (!devs.length) skipped.push('No attendance machine is set for this site');
+      for (const w of made) {
+        let ok = 0;
+        for (const d of devs) {
+          const r = await trySetUser(d.id, w.device_pin, w.name);
+          if (r === 'sent') ok++;
+          else skipped.push(`${w.name} (ID ${w.device_pin}) on ${d.serial_no}: ${r === 'admin' ? 'admin ID there' : 'Read user list first'}`);
+        }
+        if (ok) sent++;
+      }
+    }
+    await logActivity(req.auth.id, 'worker.spot_register', `${ag.name}: ${made.map((w) => `${w.device_pin} ${w.name}`).join(', ')}`.slice(0, 480));
+    return {
+      message: `${made.length} worker(s) registered for ${ag.name}${b.send ? ` · ${sent} sent to the machines` : ''}${skipped.length ? ` · ${skipped.length} not sent` : ''}`,
+      agency: ag.name, workers: made, sent, skipped,
+    };
+  });
+
   /**
    * Give the next free Device IDs to selected workers that have none: higher than every ID used by a worker (not left)
    * or present on any machine, so nobody's punches get mixed. Workers that already have an ID are left alone.
@@ -168,11 +230,7 @@ export default async function workerRoutes(app: FastifyInstance) {
     return sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(424242)`; // two people clicking at once must not get the same numbers
       const ws = await tx`select id, name, code from workers where id in ${tx(b.ids)} and device_pin is null ${inList('site_id', req.auth.sites)} order by code`;
-      const [{ max }] = await tx`select greatest(
-          coalesce((select max(device_pin::bigint) from workers where device_pin ~ '^[0-9]{1,9}$' and status <> 'left'), 0),
-          coalesce((select max(pin::bigint) from device_users where pin ~ '^[0-9]{1,9}$'), 0),
-          coalesce((select max(device_pin::bigint) from punches where device_pin ~ '^[0-9]{1,9}$'), 0)) as max`;
-      let next = Number(max) + 1;
+      let next = (await maxPin(tx)) + 1;
       const given: string[] = [];
       for (const w of ws) {
         await tx`update workers set device_pin = ${String(next)}, updated_at = now() where id = ${w.id}`;
@@ -279,4 +337,13 @@ export default async function workerRoutes(app: FastifyInstance) {
       where id in ${sql(b.ids)} ${inList('site_id', req.auth.sites)} returning id`;
     return { message: `${r.length} updated` };
   });
+}
+
+/** Highest numeric Device ID in use by a worker (not left), on any machine, or in any punch. */
+async function maxPin(q: any): Promise<number> {
+  const [{ max }] = await q`select greatest(
+      coalesce((select max(device_pin::bigint) from workers where device_pin ~ '^[0-9]{1,9}$' and status <> 'left'), 0),
+      coalesce((select max(pin::bigint) from device_users where pin ~ '^[0-9]{1,9}$'), 0),
+      coalesce((select max(device_pin::bigint) from punches where device_pin ~ '^[0-9]{1,9}$'), 0)) as max`;
+  return Number(max);
 }

@@ -18,6 +18,7 @@ import Ledger from '@/pages/Ledger';
 import Hisab from '@/pages/Hisab';
 import Diary from '@/pages/Diary';
 import Depart from '@/pages/Depart';
+import SpotRegister from '@/pages/SpotRegister';
 import Agencies from '@/pages/Agencies';
 import Board from '@/pages/Board';
 import Sites from '@/pages/Sites';
@@ -54,6 +55,7 @@ export default function App() {
           <Route path="board" element={<Board />} />
           <Route path="workers" element={<Workers />} />
           <Route path="workers/new" element={<WorkerForm />} />
+          <Route path="workers/spot" element={<SpotRegister />} />
           <Route path="workers/:id/edit" element={<WorkerForm />} />
           <Route path="workers/:id" element={<WorkerView />} />
           <Route path="police" element={<Police />} />
