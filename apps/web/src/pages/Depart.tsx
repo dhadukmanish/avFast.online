@@ -7,35 +7,37 @@ import { useSiteId } from '@/lib/hooks';
 import { n2 } from '@/lib/payout';
 import { DataTable, type Column } from '@/components/DataTable';
 import { DateInput } from '@/components/DateInput';
-import { RangePicker, useRange } from '@/components/RangePicker';
 import { Empty, Field, Loading, Modal, Spinner, cx } from '@/components/ui';
 
-type Row = { id: string; code: string; device_pin: string | null; name: string; agency_id: string; agency_name: string; present: number; hours: number; days: number; basis: string; rate: number; earned: number; paid: number; last_paid: string | null; balance: number; old: Old[]; old_due: number; att: Record<string, number> };
-type Old = { from: string; to: string; label: string; present: number; earned: number; paid: number; balance: number };
+type Month = { from: string; to: string; label: string; present: number; hours: number; days: number; earned: number; paid: number; balance: number };
+type Row = { id: string; code: string; device_pin: string | null; name: string; agency_id: string; agency_name: string; present: number; hours: number; days: number; basis: string; rate: number; earned: number; paid: number; last_paid: string | null; balance: number; due_months: string[]; months: Month[]; att: Record<string, number> };
 const sumBy = (rows: Row[], f: (r: Row) => number) => rows.reduce((s, r) => s + (Number(f(r)) || 0), 0);
+const monthOptions = () => { const out: { v: string; l: string }[] = []; const t = todayIST(); for (let i = 0; i < 12; i++) { const d = new Date(Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1 - i, 1)); out.push({ v: d.toISOString().slice(0, 7), l: d.toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }) }); } return out; };
 
-/** Depart pay: workers of Depart agencies, earned from attendance, paid so far; tick workers, type amounts, pay. */
+/** Depart pay: opens on everything still to pay (all months); tick workers, type amounts, pay — the popup splits by month. */
 export default function Depart() {
   const siteId = useSiteId();
-  const r = useRange('lastmonth');
+  const [month, setMonth] = useState('');
   const [agencyId, setAgencyId] = useState('');
-  const q = useQuery({ queryKey: ['depart', r.range, siteId, agencyId], queryFn: () => api.get<{ day_hours: number; agencies: any[]; rows: Row[] }>(`/api/depart${qs({ ...r.range, site_id: siteId, agency_id: agencyId })}`) });
+  const [onlyDue, setOnlyDue] = useState(true);
+  const q = useQuery({ queryKey: ['depart', month, siteId, agencyId], queryFn: () => api.get<{ day_hours: number; agencies: any[]; months: { from: string; to: string; label: string }[]; from: string; to: string; rows: Row[] }>(`/api/depart${qs({ month, site_id: siteId, agency_id: agencyId })}`) });
   const all = useQuery({ queryKey: ['depart-agencies'], queryFn: () => api.get<any[]>('/api/depart/agencies') });
   const [sel, setSel] = useState<string[]>([]);
   const [amt, setAmt] = useState<Record<string, string>>({});
   const [open, setOpen] = useState(false);
   const [att, setAtt] = useState(false);
-  useEffect(() => { setSel([]); setAmt({}); }, [r.range.from, r.range.to, agencyId, siteId]);
-  const rows = q.data?.rows ?? [];
+  useEffect(() => { setSel([]); setAmt({}); }, [month, agencyId, siteId]);
+  const rows = (q.data?.rows ?? []).filter((w) => !onlyDue || w.balance > 0 || sel.includes(w.id));
   const pay = (w: Row) => Number(amt[w.id]) || 0;
   const select = (ids: string[]) => {
-    // A newly ticked worker gets his balance as the amount; the admin can change it in the grid.
+    // A newly ticked worker gets his whole balance as the amount; change it in the grid or in the popup.
     setAmt((p) => { const n = { ...p }; for (const id of ids) if (!sel.includes(id) && n[id] === undefined) { const w = rows.find((x) => x.id === id); if (w && w.balance > 0) n[id] = String(w.balance); } return n; });
     setSel(ids);
   };
-  const chosen = useMemo(() => rows.filter((w) => sel.includes(w.id) && (pay(w) > 0 || w.old_due > 0)), [rows, sel, amt]);
+  const chosen = useMemo(() => rows.filter((w) => sel.includes(w.id) && pay(w) > 0), [rows, sel, amt]);
   const total = sumBy(chosen, pay);
   const dh = q.data?.day_hours ?? 10;
+  const label = q.data?.months?.length ? (q.data.months.length === 1 ? q.data.months[0].label : `${q.data.months[0].label} – ${q.data.months[q.data.months.length - 1].label}`) : '';
 
   const cols: Column<Row>[] = [
     { key: 'pin', header: 'ID', cell: (w) => w.device_pin ?? '—', sort: (w) => (w.device_pin ? Number(w.device_pin) || w.device_pin : null), className: 'text-right' },
@@ -48,7 +50,7 @@ export default function Depart() {
     { key: 'earned', header: 'Earned', cell: (w) => money(w.earned), sort: (w) => w.earned, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.earned)) },
     { key: 'paid', header: 'Paid', cell: (w) => (w.paid ? <span className="text-[#0E700E]" title={w.last_paid ? `last ${fmtDate(w.last_paid)}` : ''}>{money(w.paid)}</span> : <span className="text-slate-300">—</span>), sort: (w) => w.paid, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.paid)) },
     { key: 'bal', header: 'Balance', cell: (w) => <b className={w.balance > 0 ? 'text-[#B10E1C]' : 'text-[#0E700E]'}>{money(w.balance)}</b>, sort: (w) => w.balance, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.balance)) },
-    { key: 'old', header: 'Old due', cell: (w) => (w.old_due ? <span className="text-amber-700" title={w.old.filter((m) => m.balance > 0).map((m) => `${m.label}: ${money(m.balance)}`).join('\n')}>{money(w.old_due)}</span> : <span className="text-slate-300">—</span>), sort: (w) => w.old_due, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.old_due)) },
+    { key: 'due', header: 'Due months', cell: (w) => (w.due_months.length ? <span className="flex gap-1">{w.due_months.map((m) => <span key={m} className="rounded bg-amber-50 px-1.5 text-[11px] text-amber-800">{m}</span>)}</span> : <span className="text-slate-300">—</span>), text: (w) => w.due_months.join(' ') },
     {
       key: 'pay', header: 'Pay now ₹', className: 'text-right', sort: (w) => pay(w), total: (x) => money(sumBy(x.filter((w) => sel.includes(w.id)), pay)),
       cell: (w) => (
@@ -65,7 +67,12 @@ export default function Depart() {
           <option value="">All Depart agencies</option>
           {(all.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
-        <RangePicker r={r} presets={['lastmonth', 'month', 'lastweek', 'week', 'custom']} />
+        <select className="input !w-auto font-semibold" value={month} onChange={(e) => setMonth(e.target.value)}>
+          <option value="">All months — still to pay</option>
+          {monthOptions().map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}
+        </select>
+        <label className="flex items-center gap-1.5 text-xs text-slate-600"><input type="checkbox" checked={onlyDue} onChange={(e) => setOnlyDue(e.target.checked)} /> Only with balance</label>
+        {label && <span className="text-xs text-slate-500">{label}</span>}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {sel.length > 0 && <button className="btn-secondary btn-sm" title="Set Pay now = balance for the ticked workers" onClick={() => setAmt((p) => { const n = { ...p }; for (const w of rows) if (sel.includes(w.id)) n[w.id] = String(Math.max(0, w.balance)); return n; })}><Wand2 className="h-4 w-4" /> Fill balance</button>}
           <button className="btn-secondary btn-sm" disabled={!rows.length} onClick={() => setAtt(true)}><CalendarDays className="h-4 w-4" /> View attendance{sel.length ? ` (${sel.length})` : ''}</button>
@@ -73,35 +80,34 @@ export default function Depart() {
         </div>
       </div>
       {q.isLoading || !q.data ? <Loading /> : !q.data.agencies.length ? (
-        <div className="card"><Empty title="No Depart agency" text="Agencies → Edit → Work types: tick Depart." /></div>
+        <div className="card"><Empty title="No Depart agency" text="Agencies → Edit → switch on Is Depart." /></div>
       ) : (
         <>
-          <p className="text-xs text-slate-500">Tick workers (or type an amount) → <b>Pay</b>. Ticking fills the balance; change any amount in the grid or in the popup. Old months still due show in the popup. Search box under each column. Paid amounts go to the agency's khata, worker by worker. Right-click a cell to filter.</p>
-          <DataTable dense search rows={rows} columns={cols} selected={sel} onSelect={select} initialSort={{ key: 'pin', dir: 'asc' }} empty={<Empty title="No attendance in this period" />} />
+          <p className="text-xs text-slate-500">Opens on everything still to pay. Tick workers (or type an amount) → <b>Pay</b>: the popup splits it month by month, oldest month first, and every month's amount can be changed. Search box under each column.</p>
+          <DataTable dense search rows={rows} columns={cols} selected={sel} onSelect={select} initialSort={{ key: 'pin', dir: 'asc' }} empty={<Empty title={onlyDue ? 'Nothing left to pay' : 'No attendance'} />} />
         </>
       )}
-      {open && <PaySummary rows={chosen} pay={pay} range={r.range} siteId={siteId} onClose={() => setOpen(false)} onDone={() => { setOpen(false); setSel([]); setAmt({}); }} />}
-      {att && <AttendanceView rows={sel.length ? rows.filter((w) => sel.includes(w.id)) : rows} range={r.range} dayHours={dh} onClose={() => setAtt(false)} />}
+      {open && q.data && <PaySummary rows={chosen} pay={pay} siteId={siteId} onClose={() => setOpen(false)} onDone={() => { setOpen(false); setSel([]); setAmt({}); }} />}
+      {att && q.data && <AttendanceView rows={sel.length ? rows.filter((w) => sel.includes(w.id)) : rows} range={{ from: q.data.from, to: q.data.to }} dayHours={dh} onClose={() => setAtt(false)} />}
     </div>
   );
 }
 
-/** "Nov 2026" for a whole calendar month, otherwise the date range. */
-function periodLabel(from: string, to: string) {
-  const end = new Date(Date.UTC(Number(from.slice(0, 4)), Number(from.slice(5, 7)), 0)).toISOString().slice(0, 10);
-  const whole = from.endsWith('-01') && (to === end || (to.slice(0, 7) === from.slice(0, 7) && to >= todayIST()));
-  return whole ? new Date(`${from}T00:00:00Z`).toLocaleString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : `${fmtDate(from)} – ${fmtDate(to)}`;
-}
-
-function PaySummary({ rows, pay, range, siteId, onClose, onDone }: { rows: Row[]; pay: (w: Row) => number; range: { from: string; to: string }; siteId: string | null; onClose: () => void; onDone: () => void }) {
+function PaySummary({ rows, pay, siteId, onClose, onDone }: { rows: Row[]; pay: (w: Row) => number; siteId: string | null; onClose: () => void; onDone: () => void }) {
   const [f, setF] = useState({ pay_date: todayIST(), mode: 'cash', reference: '', note: '' });
-  // One editable amount per worker per month: old months still due, then this period (pre-filled from the grid).
+  // One editable amount per worker per month still due; the grid amount is spread over the oldest months first.
   type Line = { key: string; worker: Row; from: string; to: string; label: string; earned: number; paid: number; balance: number; old: boolean };
-  const lines: Line[] = rows.flatMap((w) => [
-    ...w.old.filter((m) => m.balance > 0).map((m) => ({ key: `${w.id}|${m.from}`, worker: w, from: m.from, to: m.to, label: m.label, earned: m.earned, paid: m.paid, balance: m.balance, old: true })),
-    { key: `${w.id}|${range.from}`, worker: w, from: range.from, to: range.to, label: periodLabel(range.from, range.to), earned: w.earned, paid: w.paid, balance: w.balance, old: false },
-  ]);
-  const [amt, setAmt] = useState<Record<string, string>>(() => Object.fromEntries(rows.map((w) => [`${w.id}|${range.from}`, pay(w) ? String(pay(w)) : ''])));
+  const current = `${todayIST().slice(0, 7)}-01`;
+  const lines: Line[] = rows.flatMap((w) => w.months.filter((m) => m.balance > 0).map((m) => ({ key: `${w.id}|${m.from}`, worker: w, from: m.from, to: m.to, label: m.label, earned: m.earned, paid: m.paid, balance: m.balance, old: m.from < current })));
+  const [amt, setAmt] = useState<Record<string, string>>(() => {
+    const out: Record<string, string> = {};
+    for (const w of rows) {
+      let left = pay(w);
+      const ls = lines.filter((l) => l.worker.id === w.id).sort((a, b) => a.from.localeCompare(b.from));
+      ls.forEach((l, i) => { const x = i === ls.length - 1 ? left : Math.min(left, l.balance); if (x > 0) out[l.key] = String(Math.round(x * 100) / 100); left = Math.round((left - Math.max(0, x)) * 100) / 100; });
+    }
+    return out;
+  });
   const v = (l: Line) => Number(amt[l.key]) || 0;
   const total = lines.reduce((s, l) => s + v(l), 0);
   const oldDue = lines.filter((l) => l.old).reduce((s, l) => s + l.balance, 0);
@@ -111,14 +117,15 @@ function PaySummary({ rows, pay, range, siteId, onClose, onDone }: { rows: Row[]
     const ls = lines.filter((l) => l.from === from).sort((a, b) => (Number(a.worker.device_pin) || 1e9) - (Number(b.worker.device_pin) || 1e9));
     return { from, label: ls[0].label, old: ls[0].old, lines: ls };
   });
-  const body = () => ({ ...range, ...f, site_id: siteId, lines: lines.filter((l) => v(l) > 0).map((l) => ({ worker_id: l.worker.id, amount: v(l), from: l.from, to: l.to })) });
+  const paying = lines.filter((l) => v(l) > 0);
+  const body = () => ({ from: paying.reduce((m, l) => (l.from < m ? l.from : m), paying[0]?.from ?? current), to: paying.reduce((m, l) => (l.to > m ? l.to : m), paying[0]?.to ?? current), ...f, site_id: siteId, lines: paying.map((l) => ({ worker_id: l.worker.id, amount: v(l), from: l.from, to: l.to })) });
   return (
     <Modal size="lg" open onClose={onClose} title={`Pay ${rows.length} worker(s) — ${money(total)}`} footer={<>
       <button className="btn-secondary" onClick={onClose}>Cancel</button>
       <button className="btn-primary" disabled={save.isPending || !(total > 0)} onClick={() => save.mutate({ method: 'post', url: '/api/depart/pay', body: body() })}>{save.isPending && <Spinner />} Save payment {money(total)}</button>
     </>}>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-sm text-slate-600">
-        <span>This period {fmtDate(range.from)} → {fmtDate(range.to)}</span>
+        <span>{groups.length} month(s)</span>
         {oldDue > 0 && <span className="rounded bg-amber-50 px-2 py-0.5 text-amber-800">Old months due {money(oldDue)}</span>}
         <span className="ml-auto flex gap-1.5">
           {oldDue > 0 && <button className="btn-secondary btn-sm" onClick={() => setAmt((p) => ({ ...p, ...Object.fromEntries(lines.filter((l) => l.old).map((l) => [l.key, String(l.balance)])) }))}>Fill old dues</button>}
@@ -135,7 +142,7 @@ function PaySummary({ rows, pay, range, siteId, onClose, onDone }: { rows: Row[]
               <tbody key={g.from}>
                 <tr className={cx('sticky top-[22px] z-[1]', g.old ? 'bg-amber-100' : 'bg-brand-100')}>
                   <td colSpan={2} className="px-2 py-1.5 text-sm font-bold">
-                    {g.label} {g.old ? <span className="ml-1 rounded bg-amber-200 px-1.5 text-[10px] font-semibold text-amber-900">old due</span> : <span className="ml-1 rounded bg-brand-200 px-1.5 text-[10px] font-semibold text-brand-900">this period</span>}
+                    {g.label} {g.old ? <span className="ml-1 rounded bg-amber-200 px-1.5 text-[10px] font-semibold text-amber-900">old due</span> : <span className="ml-1 rounded bg-brand-200 px-1.5 text-[10px] font-semibold text-brand-900">this month</span>}
                     <span className="ml-2 text-[11px] font-normal text-slate-500">{g.lines.length} worker(s)</span>
                     <button className="ml-2 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-50" onClick={() => setAmt((p) => ({ ...p, ...Object.fromEntries(g.lines.map((l) => [l.key, String(Math.max(0, l.balance))])) }))}>Fill this month</button>
                   </td>

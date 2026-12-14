@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { addDays, addMonths, payFor, round2 } from '@afb/shared';
+import { addDays, addMonths, payFor, round2, todayIST } from '@afb/shared';
 import { attendanceSettings, sql } from '../db';
 import { parse } from '../lib/validate';
 import { requireAdmin, siteScope } from '../lib/auth';
@@ -9,7 +9,6 @@ import { logActivity } from '../lib/util';
 import { computeRange } from '../services/compute';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const OLD_MONTHS = 6;
 
 /**
  * Depart pay: workers of "Depart" agencies (work type Depart) with what each earned in a period from attendance,
@@ -20,60 +19,69 @@ export default async function departRoutes(app: FastifyInstance) {
 
   app.get('/api/depart/agencies', async (req) => { requireAdmin(req); return departAgencies(); });
 
-  app.get('/api/depart', async (req: FastifyRequest<{ Querystring: { from?: string; to?: string; site_id?: string; agency_id?: string } }>) => {
+  /**
+   * Every worker of the Depart agencies, month by month: earned (from attendance) − paid for that month = balance.
+   * month = 'all' (default): every month from the first attendance (max 12 months back) up to this month,
+   * so the screen opens on everything still to pay. month = 'YYYY-MM': only that month.
+   */
+  app.get('/api/depart', async (req: FastifyRequest<{ Querystring: { month?: string; site_id?: string; agency_id?: string } }>) => {
     requireAdmin(req);
-    const from = parse(date, req.query.from);
-    const to = parse(date, req.query.to);
     const sites = siteScope(req, req.query.site_id);
     const { dayHours } = await attendanceSettings();
     const agencies = (await departAgencies()).filter((a) => !req.query.agency_id || a.id === req.query.agency_id);
-    if (!agencies.length) return { day_hours: dayHours, agencies: [], rows: [] };
+    const today = todayIST();
+    const thisMonth = `${today.slice(0, 7)}-01`;
+    if (!agencies.length) return { day_hours: dayHours, agencies: [], months: [], rows: [] };
     const ids = agencies.map((a) => a.id as string);
-    // Earlier calendar months (up to 6) before the period, to show what is still due from them.
-    const firstOfMonth = `${from.slice(0, 8)}01`;
-    const months: { from: string; to: string; label: string }[] = [];
-    for (let i = OLD_MONTHS; i >= 1; i--) {
-      const mFrom = addMonths(firstOfMonth, -i);
-      const mEnd = addDays(addMonths(mFrom, 1), -1);
-      const mTo = mEnd < from ? mEnd : addDays(from, -1);
-      if (mFrom <= mTo) months.push({ from: mFrom, to: mTo, label: new Date(`${mFrom}T00:00:00Z`).toLocaleString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' }) });
+    let first: string;
+    if (req.query.month && /^\d{4}-\d{2}$/.test(req.query.month)) first = `${req.query.month}-01`;
+    else {
+      const [x] = await sql`select min(p.work_date) as d from punches p join workers w on w.id = p.worker_id where not p.is_deleted and w.agency_id in ${sql(ids)}`;
+      const d = x?.d ? (x.d instanceof Date ? x.d.toISOString().slice(0, 10) : String(x.d)) : today;
+      first = `${d.slice(0, 7)}-01`;
+      const limit = addMonths(thisMonth, -12);
+      if (first < limit) first = limit;
     }
-    if (firstOfMonth < from) months.push({ from: firstOfMonth, to: addDays(from, -1), label: `${firstOfMonth.slice(8)}–${addDays(from, -1).slice(8)} ${from.slice(5, 7)}` });
-    const oldFrom = months[0]?.from ?? from;
+    const lastMonth = req.query.month ? first : thisMonth;
+    const months: { from: string; to: string; label: string }[] = [];
+    for (let m = first; m <= lastMonth; m = addMonths(m, 1)) {
+      const end = addDays(addMonths(m, 1), -1);
+      months.push({ from: m, to: end < today ? end : today, label: new Date(`${m}T00:00:00Z`).toLocaleString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' }) });
+    }
+    const from = months[0].from;
+    const to = months[months.length - 1].to;
     // The agency's first per-day / hours rate line sets the worker's day rate; otherwise the worker's own rate.
     const rates = await sql`select distinct on (agency_id) agency_id, basis, rate::float as rate from agency_rates
       where is_active and agency_id in ${sql(ids)} and basis in ('headcount','hours') ${sites ? sql`and (site_id is null or site_id in ${sql(sites)})` : sql``} order by agency_id, sort`;
-    const people = (await Promise.all(ids.map((agencyId) => computeRange({ from: oldFrom, to, sites, agencyId })))).flat();
+    const people = (await Promise.all(ids.map((agencyId) => computeRange({ from, to, sites, agencyId })))).flat();
     const wids = people.map((p) => p.worker.id);
-    const lines = wids.length ? await sql`select l.worker_id, l.amount::float as amount, to_char(p.period_from, 'YYYY-MM-DD') as pf, to_char(p.period_to, 'YYYY-MM-DD') as pt, p.pay_date
-      from payment_lines l join payments p on p.id = l.payment_id where not p.is_deleted and l.worker_id in ${sql(wids)} and p.period_to >= ${oldFrom} and p.period_from <= ${to}` : [];
+    // A payment line counts for the month its period starts in.
+    const lines = wids.length ? await sql`select l.worker_id, l.amount::float as amount, to_char(p.period_from, 'YYYY-MM') as m, to_char(p.pay_date, 'YYYY-MM-DD') as pay_date
+      from payment_lines l join payments p on p.id = l.payment_id where not p.is_deleted and l.worker_id in ${sql(wids)} and p.period_from between ${from} and ${to}` : [];
     const rows = people.map((p) => {
       const r = rates.find((x) => x.agency_id === p.worker.agency_id);
-      const calc = (days: typeof p.days) => {
+      const mine = lines.filter((l) => l.worker_id === p.worker.id);
+      const ms = months.map((m) => {
+        const days = p.days.filter((d) => d.date >= m.from && d.date <= m.to);
         const present = days.filter((d) => d.punches > 0 || d.hours > 0).length;
         const hours = round2(days.reduce((s, d) => s + d.hours, 0));
         const dd = round2(hours / dayHours);
         const earned = r ? round2((r.basis === 'hours' ? dd : present) * Number(r.rate)) : payFor(days, p.worker.rate_type, Number(p.worker.rate) || 0).amount;
-        return { present, hours, days: dd, earned };
-      };
-      const mine = lines.filter((l) => l.worker_id === p.worker.id);
-      const cur = calc(p.days.filter((d) => d.date >= from && d.date <= to));
-      const paidCur = round2(mine.filter((l) => l.pt >= from && l.pf <= to).reduce((s, l) => s + Number(l.amount), 0));
-      const old = months.map((m) => {
-        const c = calc(p.days.filter((d) => d.date >= m.from && d.date <= m.to));
-        const paid = round2(mine.filter((l) => l.pt < from && l.pf >= m.from && l.pf <= m.to).reduce((s, l) => s + Number(l.amount), 0));
-        return { ...m, present: c.present, earned: c.earned, paid, balance: round2(c.earned - paid) };
+        const paid = round2(mine.filter((l) => l.m === m.from.slice(0, 7)).reduce((s, l) => s + Number(l.amount), 0));
+        return { ...m, present, hours, days: dd, earned, paid, balance: round2(earned - paid) };
       }).filter((m) => m.earned > 0 || m.paid > 0);
-      const basis = r ? r.basis : p.worker.rate_type === 'day' ? 'headcount' : 'hour';
-      const last = mine.reduce((m: string | null, l) => { const d = String(l.pay_date instanceof Date ? l.pay_date.toISOString().slice(0, 10) : l.pay_date); return !m || d > m ? d : m; }, null);
+      const sum = (k: 'present' | 'hours' | 'days' | 'earned' | 'paid' | 'balance') => round2(ms.reduce((s, m) => s + m[k], 0));
       return {
         id: p.worker.id, code: p.worker.code, device_pin: p.worker.device_pin, name: p.worker.name, agency_id: p.worker.agency_id, agency_name: p.worker.agency_name,
-        present: cur.present, hours: cur.hours, days: cur.days, basis, rate: r ? Number(r.rate) : Number(p.worker.rate) || 0, earned: cur.earned, paid: paidCur, last_paid: last,
-        balance: round2(cur.earned - paidCur), old, old_due: round2(old.reduce((s, m) => s + Math.max(0, m.balance), 0)),
-        att: Object.fromEntries(p.days.filter((d) => d.date >= from && d.date <= to).map((d) => [d.date, d.hours])),
+        basis: r ? r.basis : p.worker.rate_type === 'day' ? 'headcount' : 'hour', rate: r ? Number(r.rate) : Number(p.worker.rate) || 0,
+        present: sum('present'), hours: sum('hours'), days: sum('days'), earned: sum('earned'), paid: sum('paid'), balance: sum('balance'),
+        due_months: ms.filter((m) => m.balance > 0).map((m) => m.label),
+        last_paid: mine.reduce((x: string | null, l) => (!x || l.pay_date > x ? l.pay_date : x), null),
+        months: ms,
+        att: Object.fromEntries(p.days.map((d) => [d.date, d.hours])),
       };
-    }).filter((w) => w.present || w.paid || w.old_due);
-    return { day_hours: dayHours, agencies, rows };
+    }).filter((w) => w.months.length);
+    return { day_hours: dayHours, agencies, months, from, to, rows };
   });
 
   app.post('/api/depart/pay', async (req) => {
