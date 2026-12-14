@@ -9,9 +9,9 @@ import { Pencil, Plus, Users } from 'lucide-react';
 import { useSave } from '@/lib/api';
 import { useAgencies, useIsAdmin, useSites, useWorkTypes, type Agency } from '@/lib/hooks';
 import { ImagePick } from '@/components/Upload';
-import { Badge, Empty, Field, Loading, Modal, PageHeader, SearchBox, Spinner, Switch } from '@/components/ui';
+import { Badge, Empty, Field, Loading, Modal, PageHeader, SearchBox, Spinner, Switch, cx } from '@/components/ui';
 
-export const AGENCY_BLANK = { name: '', contact_person: '', mobile: '', address: '', gst_no: '', pan_no: '', license_no: '', license_file: null as string | null, contract_type: 'attendance', bank_name: '', account_no: '', ifsc_code: '', is_active: true, work_type_ids: [] as number[] };
+export const AGENCY_BLANK = { name: '', contact_person: '', mobile: '', address: '', gst_no: '', pan_no: '', license_no: '', license_file: null as string | null, contract_type: 'attendance', bank_name: '', account_no: '', ifsc_code: '', is_active: true, work_type_ids: [] as number[], is_depart: false, depart_pay: 'agency' as 'agency' | 'person' };
 
 export default function Agencies() {
   const { data, isLoading } = useAgencies();
@@ -31,7 +31,7 @@ export default function Agencies() {
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{a.name} {a.contract_type === 'lumpsum' && <Badge className="!bg-amber-50 !text-amber-800">Lumpsum</Badge>}</div>
                 <div className="truncate text-xs text-slate-500">{[a.contact_person, a.mobile, a.work_types.map((t) => t.name).join(', '), a.license_no ? `Licence ${a.license_no}` : 'no licence no.'].filter(Boolean).join(' · ')}</div>
-                <div className="mt-0.5 flex flex-wrap gap-1">{(a as any).rates?.length ? (a as any).rates.map((r: any) => <span key={r.id} className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-800">{basisShort(r.basis)}: {r.name} ₹{num(r.rate)}/{r.unit}</span>) : <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800">No payout setting</span>}</div>
+                <div className="mt-0.5 flex flex-wrap gap-1">{(a as any).is_depart && <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[11px] font-semibold text-violet-800">Depart · {(a as any).depart_pay === 'person' ? 'pay per person' : 'pay to agency'}</span>}{(a as any).rates?.length ? (a as any).rates.map((r: any) => <span key={r.id} className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-800">{basisShort(r.basis)}: {r.name} ₹{num(r.rate)}/{r.unit}</span>) : <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800">No payout setting</span>}</div>
               </div>
               <Link to={`/workers`} className="text-xs text-slate-500">{a.workers} workers</Link>
               {isAdmin && <button className="btn-ghost btn-sm" onClick={() => open(a)} aria-label="Edit"><Pencil className="h-4 w-4" /></button>}
@@ -54,6 +54,7 @@ export function AgencyForm({ value, onClose }: { value: typeof AGENCY_BLANK & { 
   const set = (k: keyof typeof AGENCY_BLANK) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
   const { id, ...body } = f as any;
   for (const k of ['workers', 'work_types', 'created_at', 'ac_id', 'rates']) delete body[k];
+  body.work_type_ids = (body.work_type_ids ?? []).filter((x: number) => !types.some((t) => t.id === x && /^depart/i.test(t.name)));
   const setRate = (i: number, patch: Partial<RateLine>) => setRates((p) => p.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const addRate = (b: RateLine['basis']) => { const x = BASES.find((y) => y.value === b)!; setRates((p) => [...p, { site_id: null, name: x.short === 'Hajri' ? 'Labour (per person per day)' : x.short === 'Hours' ? 'Labour (by hours)' : x.short === 'Machine' ? 'JCB' : 'Work', basis: b, unit: x.unit, rate: '', total_qty: null, source: b === 'headcount' || b === 'hours' ? 'machine' : 'supervisor' }]); };
   const save = { isPending: busy, mutate: async () => {
@@ -86,10 +87,24 @@ export function AgencyForm({ value, onClose }: { value: typeof AGENCY_BLANK & { 
         <Field label="PAN"><input className="input" value={f.pan_no} onChange={set('pan_no')} /></Field>
         <div className="sm:col-span-2">
           <span className="label">Work types</span>
-          <div className="flex flex-wrap gap-1.5">{types.map((t) => {
+          <div className="flex flex-wrap gap-1.5">{types.filter((t) => !/^depart/i.test(t.name)).map((t) => {
             const on = f.work_type_ids.includes(t.id);
             return <button type="button" key={t.id} className={on ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'} onClick={() => setF((p) => ({ ...p, work_type_ids: on ? p.work_type_ids.filter((x) => x !== t.id) : [...p.work_type_ids, t.id] }))}>{t.name}</button>;
           })}</div>
+        </div>
+        <div className="rounded-xl border border-line p-3 sm:col-span-2">
+          <Switch checked={!!f.is_depart} onChange={(v) => setF((p) => ({ ...p, is_depart: v }))} label="Is Depart (labour supply agency)" />
+          {f.is_depart && (
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {([['agency', 'Direct pay to agency', 'One payment to the agency for all its people'], ['person', 'Pay to per person', 'Each worker is paid himself (Depart pay / Payouts)']] as const).map(([v, t, h]) => (
+                <label key={v} className={cx('flex cursor-pointer items-start gap-2 rounded-lg border p-2 text-sm', f.depart_pay === v ? 'border-brand-500 bg-brand-50' : 'border-line')}>
+                  <input type="radio" className="mt-1" name="depart_pay" checked={f.depart_pay === v} onChange={() => setF((p) => ({ ...p, depart_pay: v }))} />
+                  <span><b>{t}</b><span className="block text-xs text-slate-500">{h}</span></span>
+                </label>
+              ))}
+              <p className="text-xs text-slate-500 sm:col-span-2">Saving sets "Paid to" of all this agency's active workers to match.</p>
+            </div>
+          )}
         </div>
         <ImagePick label="Licence proof" pdf value={f.license_file} onChange={(v) => setF((p) => ({ ...p, license_file: v }))} />
         <div className="grid gap-3">

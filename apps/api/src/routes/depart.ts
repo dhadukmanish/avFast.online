@@ -16,8 +16,7 @@ const OLD_MONTHS = 6;
  * what was already paid for them, and a worker-wise payment that is booked as one payment to their agency.
  */
 export default async function departRoutes(app: FastifyInstance) {
-  const departAgencies = () => sql`select a.id, a.name, a.mobile from agencies a where a.is_active and exists (
-      select 1 from agency_work_types x join work_types t on t.id = x.work_type_id where x.agency_id = a.id and lower(t.name) like 'depart%') order by a.name`;
+  const departAgencies = () => sql`select a.id, a.name, a.mobile, a.depart_pay from agencies a where a.is_active and a.is_depart order by a.name`;
 
   app.get('/api/depart/agencies', async (req) => { requireAdmin(req); return departAgencies(); });
 

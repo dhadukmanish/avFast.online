@@ -169,10 +169,10 @@ export default async function workerRoutes(app: FastifyInstance) {
     if (req.auth.role === 'viewer') throw badRequest('View-only access');
     const b = parse(z.object({
       agency_id: z.string().uuid(), site_id: z.string().uuid(), send: z.boolean().default(false),
-      rows: z.array(z.object({ name: z.string().trim().min(1).max(120), mobile: z.string().trim().max(20).optional().nullable() })).min(1).max(300),
+      rows: z.array(z.object({ name: z.string().trim().min(1).max(120), mobile: z.string().trim().max(20).optional().nullable(), gender: z.enum(['male', 'female']).optional().nullable() })).min(1).max(300),
     }), req.body);
     assertSite(req, b.site_id);
-    const [ag] = await sql`select id, name from agencies where id = ${b.agency_id}`;
+    const [ag] = await sql`select id, name, is_depart, depart_pay from agencies where id = ${b.agency_id}`;
     if (!ag) throw notFound('Agency not found');
     for (const r of b.rows) {
       const m = (r.mobile ?? '').replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '');
@@ -186,14 +186,14 @@ export default async function workerRoutes(app: FastifyInstance) {
     const made = await sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(424242)`;
       let next = (await maxPin(tx)) + 1;
-      const out: { id: string; code: string; name: string; mobile: string | null; device_pin: string }[] = [];
+      const out: { id: string; code: string; name: string; mobile: string | null; gender: string | null; device_pin: string }[] = [];
       for (const r of b.rows) {
         const row = {
-          name: r.name, mobile: r.mobile, agency_id: b.agency_id, site_id: b.site_id, device_pin: String(next++), status: 'active',
-          work_type_id: awt?.work_type_id ?? null, pay_to: def?.pay_to ?? 'agency', rate_type: def?.rate_type ?? 'day', rate: def?.rate ?? 0,
+          name: r.name, mobile: r.mobile, gender: r.gender ?? null, agency_id: b.agency_id, site_id: b.site_id, device_pin: String(next++), status: 'active',
+          work_type_id: awt?.work_type_id ?? null, pay_to: ag.is_depart ? (ag.depart_pay === 'person' ? 'worker' : 'agency') : def?.pay_to ?? 'agency', rate_type: def?.rate_type ?? 'day', rate: def?.rate ?? 0,
           joined_on: new Date(Date.now() + 19800000).toISOString().slice(0, 10), created_by: req.auth.id,
         };
-        const [w] = await tx`insert into workers ${tx(row)} returning id, code, name, mobile, device_pin`;
+        const [w] = await tx`insert into workers ${tx(row)} returning id, code, name, mobile, gender, device_pin`;
         out.push(w as any);
       }
       return out;

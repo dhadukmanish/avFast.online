@@ -7,8 +7,8 @@ import { useAgencies, useSiteId, useSites, useWorkers } from '@/lib/hooks';
 import { waLink } from '@/lib/payout';
 import { Empty, Modal, Spinner, cx } from '@/components/ui';
 
-type Row = { name: string; mobile: string };
-const blank = (): Row => ({ name: '', mobile: '' });
+type Row = { name: string; mobile: string; gender: 'male' | 'female' };
+const blank = (g: Row['gender'] = 'male'): Row => ({ name: '', mobile: '', gender: g });
 const digits = (s: string) => s.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '');
 
 /**
@@ -32,7 +32,7 @@ export default function SpotRegister() {
   // Always keep one empty row at the end to type into.
   const set = (i: number, patch: Partial<Row>) => setRows((p) => {
     const n = p.map((r, j) => (j === i ? { ...r, ...patch } : r));
-    if (n[n.length - 1].name.trim() || n[n.length - 1].mobile.trim()) n.push(blank());
+    if (n[n.length - 1].name.trim() || n[n.length - 1].mobile.trim()) n.push(blank(n[n.length - 1].gender));
     return n;
   });
   const filled = rows.filter((r) => r.name.trim());
@@ -58,9 +58,12 @@ export default function SpotRegister() {
     if (lines.length < 2 && !/\t/.test(text)) return false;
     const parsed = lines.map((l) => {
       const parts = l.split(/\t|,|;/).map((x) => x.trim()).filter(Boolean);
-      if (parts.length >= 2) { const mob = parts.find((p) => digits(p).length >= 10) ?? ''; return { name: parts.filter((p) => p !== mob).join(' ').replace(/^\d+[.)]?\s+/, ''), mobile: mob }; }
+      // A word like F / Female / M / Male in the line sets the gender.
+      const g: Row['gender'] = /(^|[\s,;\t(])(f|female|mahila|stri)([\s,;\t)]|$)/i.test(l) ? 'female' : 'male';
+      const clean = (x: string) => x.replace(/(^|[\s,;\t(])(f|m|female|male|mahila|stri|purush)(?=[\s,;\t)]|$)/gi, ' ').replace(/[()]/g, ' ').replace(/^\s*\d+[.)]?\s+/, '').replace(/\s+/g, ' ').trim();
+      if (parts.length >= 2) { const mob = parts.find((p) => digits(p).length >= 10) ?? ''; return { name: clean(parts.filter((p) => p !== mob).join(' ')), mobile: mob, gender: g }; }
       const m = l.match(/^(.*?)[\s-]*(\+?\d[\d\s]{9,14})$/);
-      return m ? { name: m[1].replace(/^\d+[.)]?\s+/, ''), mobile: m[2] } : { name: l.replace(/^\d+[.)]?\s+/, ''), mobile: '' };
+      return m ? { name: clean(m[1]), mobile: m[2], gender: g } : { name: clean(l), mobile: '', gender: g };
     });
     setRows((p) => [...p.slice(0, i), ...parsed, ...p.slice(i + 1).filter((r) => r.name.trim() || r.mobile.trim()), blank()]);
     return true;
@@ -73,7 +76,7 @@ export default function SpotRegister() {
   };
 
   const save = useSave({ invalidate: ['workers', 'next-device-id', 'devices'], onSuccess: (r: any) => { setResult(r); setRows([blank()]); } });
-  const submit = (send: boolean) => save.mutate({ method: 'post', url: '/api/workers/spot', body: { agency_id: agencyId, site_id: siteId, send, rows: filled.map((r) => ({ name: r.name.trim(), mobile: r.mobile.trim() || null })) } });
+  const submit = (send: boolean) => save.mutate({ method: 'post', url: '/api/workers/spot', body: { agency_id: agencyId, site_id: siteId, send, rows: filled.map((r) => ({ name: r.name.trim(), mobile: r.mobile.trim() || null, gender: r.gender })) } });
   const agency = agencies.find((a) => a.id === agencyId);
 
   return (
@@ -97,7 +100,7 @@ export default function SpotRegister() {
       <div className="overflow-hidden rounded-xl bg-white shadow-fluent">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-600">
-            <tr><th className="w-10 px-2 py-2 text-right">#</th><th className="w-20 px-2 py-2 text-right">Device ID</th><th className="px-2 py-2">Name *</th><th className="w-36 px-2 py-2 sm:w-44">Mobile</th><th className="w-8" /></tr>
+            <tr><th className="w-10 px-2 py-2 text-right">#</th><th className="w-20 px-2 py-2 text-right">Device ID</th><th className="px-2 py-2">Name *</th><th className="w-36 px-2 py-2 sm:w-44">Mobile</th><th className="w-[92px] px-2 py-2">M / F</th><th className="w-8" /></tr>
           </thead>
           <tbody>
             {rows.map((r, i) => {
@@ -113,13 +116,21 @@ export default function SpotRegister() {
                     {used && warn[i].length > 0 && <div className={cx('mt-0.5 text-[11px]', warn[i].some((x) => x.startsWith('mobile') || x.startsWith('name')) ? 'text-red-600' : 'text-amber-700')}>{warn[i].join(' · ')}</div>}
                   </td>
                   <td className="px-1 py-1"><input ref={(el) => { box()[`${i}|mobile`] = el; }} className="input !py-1.5 tabular-nums" inputMode="tel" placeholder="10 digits" value={r.mobile} onChange={(e) => set(i, { mobile: e.target.value })} onKeyDown={key(i, 'mobile')} /></td>
+                  <td className="px-1 py-1">
+                    <div className="inline-flex overflow-hidden rounded-lg ring-1 ring-slate-200">
+                      {(['male', 'female'] as const).map((g) => (
+                        <button key={g} type="button" title={g === 'male' ? 'Male' : 'Female'} onClick={() => set(i, { gender: g })}
+                          className={cx('px-2.5 py-1.5 text-xs font-bold', r.gender === g ? (g === 'male' ? 'bg-sky-600 text-white' : 'bg-pink-600 text-white') : 'bg-white text-slate-500 hover:bg-slate-50')}>{g === 'male' ? 'M' : 'F'}</button>
+                      ))}
+                    </div>
+                  </td>
                   <td className="py-1 pr-1">{used && <button className="btn-ghost btn-sm !px-1.5 text-slate-400 hover:text-red-600" onClick={() => setRows((p) => (p.length > 1 ? p.filter((_, j) => j !== i) : [blank()]))} aria-label="Remove row"><Trash2 className="h-4 w-4" /></button>}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
-        <div className="border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500">Enter = next box · a new row appears as you type · paste many lines from Excel / WhatsApp at once.</div>
+        <div className="border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500">Enter = next box · a new row appears as you type (same M/F as the row above) · paste many lines from Excel / WhatsApp at once (an F or Female in the line marks Female).</div>
       </div>
 
       <div className="fixed inset-x-0 bottom-16 z-10 flex justify-center px-3 lg:bottom-4 lg:pl-60">
@@ -136,7 +147,7 @@ export default function SpotRegister() {
 }
 
 function Result({ r, onClose }: { r: any; onClose: () => void }) {
-  const text = [`*${r.agency}* — new workers`, ...r.workers.map((w: any) => `ID ${w.device_pin} — ${w.name}${w.mobile ? ` (${w.mobile})` : ''}`), '', 'Please register face on the machine for each ID.'].join('\n');
+  const text = [`*${r.agency}* — new workers`, ...r.workers.map((w: any) => `ID ${w.device_pin} — ${w.name}${w.gender ? ` (${w.gender === 'female' ? 'F' : 'M'})` : ''}${w.mobile ? ` ${w.mobile}` : ''}`), '', 'Please register face on the machine for each ID.'].join('\n');
   return (
     <Modal open onClose={onClose} title={<span className="flex items-center gap-2"><UserPlus className="h-5 w-5 text-emerald-600" /> {r.workers.length} worker(s) registered</span>} footer={<>
       <a className="btn-secondary" href={waLink('', text)} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4" /> WhatsApp list</a>
@@ -147,8 +158,8 @@ function Result({ r, onClose }: { r: any; onClose: () => void }) {
       {r.workers.length ? (
         <div className="max-h-[50vh] overflow-y-auto rounded-lg border border-line">
           <table className="w-full text-sm">
-            <thead className="sticky top-0 bg-slate-50 text-left text-xs text-slate-500"><tr><th className="px-2 py-1 text-right">Device ID</th><th className="px-2 py-1">Name</th><th className="px-2 py-1">Mobile</th><th className="px-2 py-1">Code</th></tr></thead>
-            <tbody>{r.workers.map((w: any) => <tr key={w.id} className="border-t border-slate-100"><td className="px-2 py-1 text-right font-bold text-brand-700">{w.device_pin}</td><td className="px-2 py-1">{w.name}</td><td className="px-2 py-1 tabular-nums">{w.mobile ?? '—'}</td><td className="px-2 py-1 text-slate-500">{w.code}</td></tr>)}</tbody>
+            <thead className="sticky top-0 bg-slate-50 text-left text-xs text-slate-500"><tr><th className="px-2 py-1 text-right">Device ID</th><th className="px-2 py-1">Name</th><th className="px-2 py-1">M/F</th><th className="px-2 py-1">Mobile</th><th className="px-2 py-1">Code</th></tr></thead>
+            <tbody>{r.workers.map((w: any) => <tr key={w.id} className="border-t border-slate-100"><td className="px-2 py-1 text-right font-bold text-brand-700">{w.device_pin}</td><td className="px-2 py-1">{w.name}</td><td className="px-2 py-1">{w.gender === 'female' ? 'F' : w.gender === 'male' ? 'M' : '—'}</td><td className="px-2 py-1 tabular-nums">{w.mobile ?? '—'}</td><td className="px-2 py-1 text-slate-500">{w.code}</td></tr>)}</tbody>
           </table>
         </div>
       ) : <Empty title="Nothing registered" />}
