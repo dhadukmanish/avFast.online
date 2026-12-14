@@ -87,14 +87,15 @@ export default function Depart() {
           <DataTable dense search rows={rows} columns={cols} selected={sel} onSelect={select} initialSort={{ key: 'pin', dir: 'asc' }} empty={<Empty title={onlyDue ? 'Nothing left to pay' : 'No attendance'} />} />
         </>
       )}
-      {open && q.data && <PaySummary rows={chosen} pay={pay} siteId={siteId} onClose={() => setOpen(false)} onDone={() => { setOpen(false); setSel([]); setAmt({}); }} />}
-      {att && q.data && <AttendanceView rows={sel.length ? rows.filter((w) => sel.includes(w.id)) : rows} range={{ from: q.data.from, to: q.data.to }} dayHours={dh} onClose={() => setAtt(false)} />}
+      {open && q.data && <PaySummary rows={chosen} pay={pay} siteId={siteId} dayHours={dh} onClose={() => setOpen(false)} onDone={() => { setOpen(false); setSel([]); setAmt({}); }} />}
+      {att && q.data && <AttendanceView rows={sel.length ? rows.filter((w) => sel.includes(w.id)) : rows} months={q.data.months} dayHours={dh} onClose={() => setAtt(false)} />}
     </div>
   );
 }
 
-function PaySummary({ rows, pay, siteId, onClose, onDone }: { rows: Row[]; pay: (w: Row) => number; siteId: string | null; onClose: () => void; onDone: () => void }) {
+function PaySummary({ rows, pay, siteId, dayHours, onClose, onDone }: { rows: Row[]; pay: (w: Row) => number; siteId: string | null; dayHours: number; onClose: () => void; onDone: () => void }) {
   const [f, setF] = useState({ pay_date: todayIST(), mode: 'cash', reference: '', note: '' });
+  const [att, setAtt] = useState(false);
   // One editable amount per worker per month still due; the grid amount is spread over the oldest months first.
   type Line = { key: string; worker: Row; from: string; to: string; label: string; earned: number; paid: number; balance: number; old: boolean };
   const current = `${todayIST().slice(0, 7)}-01`;
@@ -120,6 +121,7 @@ function PaySummary({ rows, pay, siteId, onClose, onDone }: { rows: Row[]; pay: 
   const paying = lines.filter((l) => v(l) > 0);
   const body = () => ({ from: paying.reduce((m, l) => (l.from < m ? l.from : m), paying[0]?.from ?? current), to: paying.reduce((m, l) => (l.to > m ? l.to : m), paying[0]?.to ?? current), ...f, site_id: siteId, lines: paying.map((l) => ({ worker_id: l.worker.id, amount: v(l), from: l.from, to: l.to })) });
   return (
+    <>
     <Modal size="lg" open onClose={onClose} title={`Pay ${rows.length} worker(s) — ${money(total)}`} footer={<>
       <button className="btn-secondary" onClick={onClose}>Cancel</button>
       <button className="btn-primary" disabled={save.isPending || !(total > 0)} onClick={() => save.mutate({ method: 'post', url: '/api/depart/pay', body: body() })}>{save.isPending && <Spinner />} Save payment {money(total)}</button>
@@ -130,6 +132,7 @@ function PaySummary({ rows, pay, siteId, onClose, onDone }: { rows: Row[]; pay: 
         <span className="ml-auto flex gap-1.5">
           {oldDue > 0 && <button className="btn-secondary btn-sm" onClick={() => setAmt((p) => ({ ...p, ...Object.fromEntries(lines.filter((l) => l.old).map((l) => [l.key, String(l.balance)])) }))}>Fill old dues</button>}
           <button className="btn-secondary btn-sm" onClick={() => setAmt(Object.fromEntries(lines.map((l) => [l.key, String(Math.max(0, l.balance))])))}>Fill all balances</button>
+          <button className="btn-secondary btn-sm" onClick={() => setAtt(true)}><CalendarDays className="h-3.5 w-3.5" /> View attendance</button>
           <button className="btn-secondary btn-sm" onClick={() => setAmt({})}>Clear</button>
         </span>
       </div>
@@ -177,38 +180,89 @@ function PaySummary({ rows, pay, siteId, onClose, onDone }: { rows: Row[]; pay: 
         <Field label="Note"><input className="input" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
       </div>
     </Modal>
+      {att && <AttendanceView rows={rows} months={[...new Map(lines.map((l) => [l.from, { from: l.from, to: l.to, label: l.label }])).values()].sort((x, y) => x.from.localeCompare(y.from))} dayHours={dayHours} onClose={() => setAtt(false)} />}
+    </>
   );
 }
 
-/** Day-by-day hours of the workers for the period, to check before paying. */
-function AttendanceView({ rows, range, dayHours, onClose }: { rows: Row[]; range: { from: string; to: string }; dayHours: number; onClose: () => void }) {
-  const dates = dateRange(range.from, range.to);
+/** Month-wise attendance register of the workers (tabs per month): hours each day, totals and what the month earned. */
+function AttendanceView({ rows, months, dayHours, onClose }: { rows: Row[]; months: { from: string; to: string; label: string }[]; dayHours: number; onClose: () => void }) {
+  const list = months.length ? months : [{ from: `${todayIST().slice(0, 7)}-01`, to: todayIST(), label: 'This month' }];
+  const [mi, setMi] = useState(0);
+  const m = list[Math.min(mi, list.length - 1)];
+  const end = new Date(Date.UTC(Number(m.from.slice(0, 4)), Number(m.from.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  const dates = dateRange(m.from, end);
+  const today = todayIST();
   const wd = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay();
+  const ws = [...rows].sort((a, b) => (Number(a.device_pin) || 1e9) - (Number(b.device_pin) || 1e9));
+  const stat = (w: Row) => {
+    const hrs = dates.map((d) => w.att[d]).filter((h) => h != null) as number[];
+    const mm = w.months.find((x) => x.from === m.from);
+    return { present: hrs.filter((h) => h > 0).length, hours: hrs.reduce((s, h) => s + h, 0), earned: mm?.earned ?? 0, paid: mm?.paid ?? 0, balance: mm?.balance ?? 0 };
+  };
+  const totals = ws.reduce((t, w) => { const x = stat(w); return { present: t.present + x.present, hours: t.hours + x.hours, earned: t.earned + x.earned, balance: t.balance + x.balance }; }, { present: 0, hours: 0, earned: 0, balance: 0 });
+  const perDay = (d: string) => ws.filter((w) => (w.att[d] ?? 0) > 0).length;
+  const cell = (h: number | undefined, d: string) => {
+    if (d > today) return <span className="text-slate-200">·</span>;
+    if (h == null) return <span className="text-slate-300">–</span>;
+    if (h <= 0) return <span className="font-semibold text-rose-500">A</span>;
+    return <span className={cx('font-semibold', h < dayHours / 2 ? 'text-amber-700' : h >= dayHours ? 'text-emerald-700' : 'text-slate-800')}>{h.toFixed(1)}</span>;
+  };
   return (
-    <Modal size="xl" open onClose={onClose} title={`Attendance ${fmtDate(range.from)} → ${fmtDate(range.to)} — ${rows.length} worker(s)`} footer={<button className="btn-secondary" onClick={onClose}>Close</button>}>
-      <p className="mb-2 text-xs text-slate-500">Hours per day. Amber = less than {dayHours / 2} h, blank = absent.</p>
-      <div className="max-h-[65vh] overflow-auto rounded-lg border border-line">
-        <table className="border-separate border-spacing-0 text-[11px] tabular-nums">
-          <thead className="sticky top-0 z-[2] bg-slate-50">
-            <tr>
-              <th className="sticky left-0 z-[3] border-b border-r border-line bg-slate-50 px-2 py-1 text-left">Worker</th>
-              {dates.map((d) => <th key={d} className={cx('border-b border-line px-1 py-1 text-center font-medium', wd(d) === 0 && 'text-red-600')}>{d.slice(8)}<div className="text-[9px] font-normal text-slate-400">{'SMTWTFS'[wd(d)]}</div></th>)}
-              <th className="border-b border-l border-line px-2 py-1 text-right">Days</th><th className="border-b border-line px-2 py-1 text-right">Hours</th>
+    <Modal size="full" open onClose={onClose} title={`Attendance — ${ws.length} worker(s)`} footer={<button className="btn-secondary" onClick={onClose}>Close</button>}>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-full bg-slate-100 p-1">
+          {list.map((x, i) => <button key={x.from} onClick={() => setMi(i)} className={cx('rounded-full px-4 py-1 text-sm font-semibold transition', i === mi ? 'bg-white text-brand-700 shadow' : 'text-slate-500 hover:text-slate-800')}>{x.label}</button>)}
+        </div>
+        <div className="ml-auto flex flex-wrap gap-3 text-[11px] text-slate-500">
+          <span><b className="text-emerald-700">10.0</b> full day</span><span><b className="text-slate-800">7.5</b> hours</span><span><b className="text-amber-700">3.0</b> under half day</span><span><b className="text-rose-500">A</b> absent (set)</span><span><b className="text-slate-300">–</b> no punch</span>
+        </div>
+      </div>
+      <div className="grid gap-2 pb-3 sm:grid-cols-4">
+        {[['Workers', ws.length], ['Man-days', totals.present], ['Hours', n2(totals.hours)], ['Earned · balance', `${money(totals.earned)} · ${money(totals.balance)}`]].map(([k, v]) => (
+          <div key={String(k)} className="rounded-lg bg-slate-50 px-3 py-2"><div className="text-[11px] text-slate-500">{k}</div><div className="text-base font-semibold tabular-nums">{v}</div></div>
+        ))}
+      </div>
+      <div className="max-h-[60vh] overflow-auto rounded-xl border border-line">
+        <table className="w-full border-separate border-spacing-0 text-[11px] tabular-nums">
+          <thead className="sticky top-0 z-[2]">
+            <tr className="bg-slate-50 text-slate-600">
+              <th className="sticky left-0 z-[3] min-w-[170px] border-b border-r border-line bg-slate-50 px-3 py-2 text-left text-xs">Worker</th>
+              {dates.map((d) => <th key={d} className={cx('min-w-[34px] border-b border-line px-0.5 py-1 text-center', wd(d) === 0 ? 'bg-rose-50 text-rose-600' : 'bg-slate-50', d === today && '!bg-brand-100 text-brand-800')}><div className="text-xs font-bold">{Number(d.slice(8))}</div><div className="text-[9px] font-normal opacity-70">{'SMTWTFS'[wd(d)]}</div></th>)}
+              <th className="border-b border-l border-line bg-slate-50 px-2 py-2 text-right">Days</th>
+              <th className="border-b border-line bg-slate-50 px-2 py-2 text-right">Hours</th>
+              <th className="border-b border-line bg-slate-50 px-2 py-2 text-right">÷{dayHours}</th>
+              <th className="border-b border-line bg-slate-50 px-2 py-2 text-right">Earned</th>
+              <th className="border-b border-line bg-slate-50 px-2 py-2 text-right">Balance</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((w) => (
-              <tr key={w.id} className="hover:bg-slate-50">
-                <td className="sticky left-0 z-[1] whitespace-nowrap border-b border-r border-slate-100 bg-white px-2 py-0.5">{w.device_pin && <span className="mr-1 text-slate-400">{w.device_pin}</span>}{w.name}</td>
-                {dates.map((d) => {
-                  const h = w.att[d];
-                  return <td key={d} className={cx('border-b border-slate-100 px-1 py-0.5 text-center', h != null && h < dayHours / 2 && 'bg-amber-50 text-amber-800', h != null && h >= dayHours / 2 && 'text-slate-800')}>{h == null ? '' : h ? h.toFixed(1) : 'P'}</td>;
-                })}
-                <td className="border-b border-l border-slate-100 px-2 py-0.5 text-right font-semibold">{w.present}</td>
-                <td className="border-b border-slate-100 px-2 py-0.5 text-right">{n2(w.hours)}</td>
-              </tr>
-            ))}
+            {ws.map((w, i) => {
+              const x = stat(w);
+              return (
+                <tr key={w.id} className={cx('hover:bg-brand-50/50', i % 2 ? 'bg-slate-50/40' : 'bg-white')}>
+                  <td className="sticky left-0 z-[1] whitespace-nowrap border-b border-r border-slate-100 bg-inherit px-3 py-1.5 text-xs"><span className="mr-1.5 inline-block w-7 text-right text-slate-400">{w.device_pin}</span><b>{w.name}</b></td>
+                  {dates.map((d) => <td key={d} className={cx('border-b border-slate-100 px-0.5 py-1.5 text-center', wd(d) === 0 && 'bg-rose-50/50')}>{cell(w.att[d], d)}</td>)}
+                  <td className="border-b border-l border-slate-100 px-2 py-1.5 text-right font-bold">{x.present}</td>
+                  <td className="border-b border-slate-100 px-2 py-1.5 text-right">{n2(x.hours)}</td>
+                  <td className="border-b border-slate-100 px-2 py-1.5 text-right">{n2(x.hours / dayHours)}</td>
+                  <td className="border-b border-slate-100 px-2 py-1.5 text-right">{money(x.earned)}</td>
+                  <td className={cx('border-b border-slate-100 px-2 py-1.5 text-right font-semibold', x.balance > 0 ? 'text-[#B10E1C]' : 'text-[#0E700E]')}>{money(x.balance)}</td>
+                </tr>
+              );
+            })}
           </tbody>
+          <tfoot className="sticky bottom-0 z-[2]">
+            <tr className="bg-slate-100 font-semibold">
+              <td className="sticky left-0 z-[3] border-t border-r border-line bg-slate-100 px-3 py-1.5 text-xs">Present per day</td>
+              {dates.map((d) => <td key={d} className="border-t border-line px-0.5 py-1.5 text-center">{d > today ? '' : perDay(d) || ''}</td>)}
+              <td className="border-l border-t border-line px-2 py-1.5 text-right">{totals.present}</td>
+              <td className="border-t border-line px-2 py-1.5 text-right">{n2(totals.hours)}</td>
+              <td className="border-t border-line px-2 py-1.5 text-right">{n2(totals.hours / dayHours)}</td>
+              <td className="border-t border-line px-2 py-1.5 text-right">{money(totals.earned)}</td>
+              <td className="border-t border-line px-2 py-1.5 text-right">{money(totals.balance)}</td>
+            </tr>
+          </tfoot>
         </table>
       </div>
     </Modal>
