@@ -86,20 +86,31 @@ export default function Depart() {
   );
 }
 
+/** "Nov 2026" for a whole calendar month, otherwise the date range. */
+function periodLabel(from: string, to: string) {
+  const end = new Date(Date.UTC(Number(from.slice(0, 4)), Number(from.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  const whole = from.endsWith('-01') && (to === end || (to.slice(0, 7) === from.slice(0, 7) && to >= todayIST()));
+  return whole ? new Date(`${from}T00:00:00Z`).toLocaleString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : `${fmtDate(from)} – ${fmtDate(to)}`;
+}
+
 function PaySummary({ rows, pay, range, siteId, onClose, onDone }: { rows: Row[]; pay: (w: Row) => number; range: { from: string; to: string }; siteId: string | null; onClose: () => void; onDone: () => void }) {
   const [f, setF] = useState({ pay_date: todayIST(), mode: 'cash', reference: '', note: '' });
   // One editable amount per worker per month: old months still due, then this period (pre-filled from the grid).
   type Line = { key: string; worker: Row; from: string; to: string; label: string; earned: number; paid: number; balance: number; old: boolean };
   const lines: Line[] = rows.flatMap((w) => [
     ...w.old.filter((m) => m.balance > 0).map((m) => ({ key: `${w.id}|${m.from}`, worker: w, from: m.from, to: m.to, label: m.label, earned: m.earned, paid: m.paid, balance: m.balance, old: true })),
-    { key: `${w.id}|${range.from}`, worker: w, from: range.from, to: range.to, label: `${fmtDate(range.from)} – ${fmtDate(range.to)}`, earned: w.earned, paid: w.paid, balance: w.balance, old: false },
+    { key: `${w.id}|${range.from}`, worker: w, from: range.from, to: range.to, label: periodLabel(range.from, range.to), earned: w.earned, paid: w.paid, balance: w.balance, old: false },
   ]);
   const [amt, setAmt] = useState<Record<string, string>>(() => Object.fromEntries(rows.map((w) => [`${w.id}|${range.from}`, pay(w) ? String(pay(w)) : ''])));
   const v = (l: Line) => Number(amt[l.key]) || 0;
   const total = lines.reduce((s, l) => s + v(l), 0);
   const oldDue = lines.filter((l) => l.old).reduce((s, l) => s + l.balance, 0);
   const save = useSave({ invalidate: ['depart', 'payouts', 'payments', 'khata', 'khata-summary', 'hisab'], onSuccess: (r: any) => { alert(r.message); onDone(); } });
-  const groups = [...new Set(rows.map((w) => w.agency_name))].map((name) => ({ name, lines: lines.filter((l) => l.worker.agency_name === name) }));
+  // One section per month (oldest first); inside, workers in Device ID order.
+  const groups = [...new Set(lines.map((l) => l.from))].sort().map((from) => {
+    const ls = lines.filter((l) => l.from === from).sort((a, b) => (Number(a.worker.device_pin) || 1e9) - (Number(b.worker.device_pin) || 1e9));
+    return { from, label: ls[0].label, old: ls[0].old, lines: ls };
+  });
   const body = () => ({ ...range, ...f, site_id: siteId, lines: lines.filter((l) => v(l) > 0).map((l) => ({ worker_id: l.worker.id, amount: v(l), from: l.from, to: l.to })) });
   return (
     <Modal size="lg" open onClose={onClose} title={`Pay ${rows.length} worker(s) — ${money(total)}`} footer={<>
@@ -117,24 +128,38 @@ function PaySummary({ rows, pay, range, siteId, onClose, onDone }: { rows: Row[]
       </div>
       <div className="max-h-[50vh] overflow-y-auto rounded-lg border border-line">
         <table className="w-full text-xs tabular-nums">
-          <thead className="sticky top-0 z-[1] bg-slate-50 text-slate-500"><tr><th className="px-2 py-1 text-left">Worker</th><th className="px-2 py-1 text-left">Month</th><th className="px-2 py-1 text-right">Earned</th><th className="px-2 py-1 text-right">Paid</th><th className="px-2 py-1 text-right">Balance</th><th className="px-2 py-1 text-right">Pay now ₹</th><th className="px-2 py-1 text-right">Left after</th></tr></thead>
-          {groups.map((g) => (
-            <tbody key={g.name}>
-              <tr className="bg-brand-50/60"><td colSpan={5} className="px-2 py-1 font-semibold">{g.name}</td><td className="px-2 py-1 text-right font-semibold">{money(g.lines.reduce((s, l) => s + v(l), 0))}</td><td /></tr>
-              {g.lines.map((l, i) => (
-                <tr key={l.key} className={cx('border-t border-slate-100', l.old && 'bg-amber-50/40')}>
-                  <td className="px-2 py-1">{(i === 0 || g.lines[i - 1].worker.id !== l.worker.id) && <>{l.worker.device_pin && <span className="mr-1 text-slate-400">{l.worker.device_pin}</span>}{l.worker.name}</>}</td>
-                  <td className={cx('px-2 py-1', l.old && 'text-amber-800')}>{l.label}{l.old && ' (old)'}</td>
-                  <td className="px-2 py-1 text-right">{money(l.earned)}</td>
-                  <td className="px-2 py-1 text-right">{l.paid ? money(l.paid) : '—'}</td>
-                  <td className="px-2 py-1 text-right">{money(l.balance)}</td>
-                  <td className="px-2 py-0.5 text-right"><input className="input !w-24 !py-0.5 text-right text-xs tabular-nums" inputMode="decimal" placeholder="0" value={amt[l.key] ?? ''} onChange={(e) => setAmt((p) => ({ ...p, [l.key]: e.target.value.replace(/[^0-9.]/g, '') }))} /></td>
-                  <td className={cx('px-2 py-1 text-right', l.balance - v(l) < 0 && 'text-red-600')}>{money(l.balance - v(l))}</td>
+          <thead className="sticky top-0 z-[2] bg-slate-50 text-slate-500"><tr><th className="px-2 py-1 text-left">Worker</th><th className="px-2 py-1 text-left">Agency</th><th className="px-2 py-1 text-right">Earned</th><th className="px-2 py-1 text-right">Paid</th><th className="px-2 py-1 text-right">Balance</th><th className="px-2 py-1 text-right">Pay now ₹</th><th className="px-2 py-1 text-right">Left after</th></tr></thead>
+          {groups.map((g) => {
+            const sub = (f: (l: Line) => number) => money(g.lines.reduce((s, l) => s + f(l), 0));
+            return (
+              <tbody key={g.from}>
+                <tr className={cx('sticky top-[22px] z-[1]', g.old ? 'bg-amber-100' : 'bg-brand-100')}>
+                  <td colSpan={2} className="px-2 py-1.5 text-sm font-bold">
+                    {g.label} {g.old ? <span className="ml-1 rounded bg-amber-200 px-1.5 text-[10px] font-semibold text-amber-900">old due</span> : <span className="ml-1 rounded bg-brand-200 px-1.5 text-[10px] font-semibold text-brand-900">this period</span>}
+                    <span className="ml-2 text-[11px] font-normal text-slate-500">{g.lines.length} worker(s)</span>
+                    <button className="ml-2 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-50" onClick={() => setAmt((p) => ({ ...p, ...Object.fromEntries(g.lines.map((l) => [l.key, String(Math.max(0, l.balance))])) }))}>Fill this month</button>
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-semibold">{sub((l) => l.earned)}</td>
+                  <td className="px-2 py-1.5 text-right font-semibold">{sub((l) => l.paid)}</td>
+                  <td className="px-2 py-1.5 text-right font-semibold">{sub((l) => l.balance)}</td>
+                  <td className="px-2 py-1.5 text-right font-bold">{sub(v)}</td>
+                  <td className="px-2 py-1.5 text-right font-semibold">{sub((l) => l.balance - v(l))}</td>
                 </tr>
-              ))}
-            </tbody>
-          ))}
-          <tfoot><tr className="border-t border-line bg-slate-50 font-semibold"><td className="px-2 py-1" colSpan={2}>Total</td><td className="px-2 py-1 text-right">{money(lines.reduce((s, l) => s + l.earned, 0))}</td><td className="px-2 py-1 text-right">{money(lines.reduce((s, l) => s + l.paid, 0))}</td><td className="px-2 py-1 text-right">{money(lines.reduce((s, l) => s + l.balance, 0))}</td><td className="px-2 py-1 text-right">{money(total)}</td><td className="px-2 py-1 text-right">{money(lines.reduce((s, l) => s + l.balance - v(l), 0))}</td></tr></tfoot>
+                {g.lines.map((l) => (
+                  <tr key={l.key} className="border-t border-slate-100">
+                    <td className="px-2 py-1">{l.worker.device_pin && <span className="mr-1 text-slate-400">{l.worker.device_pin}</span>}{l.worker.name}</td>
+                    <td className="px-2 py-1 text-slate-500">{l.worker.agency_name}</td>
+                    <td className="px-2 py-1 text-right">{money(l.earned)}</td>
+                    <td className="px-2 py-1 text-right">{l.paid ? money(l.paid) : '—'}</td>
+                    <td className="px-2 py-1 text-right">{money(l.balance)}</td>
+                    <td className="px-2 py-0.5 text-right"><input className="input !w-24 !py-0.5 text-right text-xs tabular-nums" inputMode="decimal" placeholder="0" value={amt[l.key] ?? ''} onChange={(e) => setAmt((p) => ({ ...p, [l.key]: e.target.value.replace(/[^0-9.]/g, '') }))} /></td>
+                    <td className={cx('px-2 py-1 text-right', l.balance - v(l) < 0 && 'text-red-600')}>{money(l.balance - v(l))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            );
+          })}
+          <tfoot><tr className="border-t border-line bg-slate-50 font-semibold"><td className="px-2 py-1" colSpan={2}>Total (all months)</td><td className="px-2 py-1 text-right">{money(lines.reduce((s, l) => s + l.earned, 0))}</td><td className="px-2 py-1 text-right">{money(lines.reduce((s, l) => s + l.paid, 0))}</td><td className="px-2 py-1 text-right">{money(lines.reduce((s, l) => s + l.balance, 0))}</td><td className="px-2 py-1 text-right">{money(total)}</td><td className="px-2 py-1 text-right">{money(lines.reduce((s, l) => s + l.balance - v(l), 0))}</td></tr></tfoot>
         </table>
       </div>
       {lines.some((l) => v(l) > l.balance) && <p className="mt-2 text-xs text-red-600">Some amounts are more than the balance (advance). Check before saving.</p>}
