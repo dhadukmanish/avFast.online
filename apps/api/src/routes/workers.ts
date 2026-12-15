@@ -56,7 +56,7 @@ export default async function workerRoutes(app: FastifyInstance) {
   app.get('/api/workers', async (req: FastifyRequest<{ Querystring: { q?: string; site_id?: string; agency_id?: string; status?: string; police_status?: string } }>) => {
     const { q, site_id, agency_id, status = 'active', police_status } = req.query;
     const scope = siteScope(req, site_id);
-    return sql`select w.id, w.code, w.name, w.mobile, w.device_pin, w.photo_file, w.status, w.police_status, w.rate_type, w.rate, w.pay_to, w.site_id, w.agency_id, w.work_type_id, w.joined_on,
+    return sql`select w.id, w.code, w.name, w.mobile, w.gender, w.device_pin, w.photo_file, w.status, w.police_status, w.rate_type, w.rate, w.pay_to, w.site_id, w.agency_id, w.work_type_id, w.joined_on,
         (w.face_descriptor is not null) as has_face,
         (select count(distinct du.device_id)::int from device_users du join devices d on d.id = du.device_id where d.is_active and du.pin = w.device_pin) as on_machines,
         s.name as site_name, a.name as agency_name, t.name as work_type
@@ -312,6 +312,7 @@ export default async function workerRoutes(app: FastifyInstance) {
         agency_id: z.string().uuid().nullable().optional(), work_type_id: z.coerce.number().int().nullable().optional(), site_id: z.string().uuid().optional(),
         pay_to: z.enum(['agency', 'worker']).optional(), rate_type: z.enum(['hour', 'day']).optional(), rate: z.coerce.number().min(0).max(100000).optional(),
         employment_type: z.enum(['contract', 'permanent']).optional(), status: z.enum(['active', 'left']).optional(),
+        gender: z.enum(['male', 'female', 'other']).optional(),
       }),
       remove_from_devices: z.boolean().optional(),
     }), req.body);

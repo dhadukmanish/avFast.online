@@ -22,6 +22,7 @@ export default function Workers() {
   const [del, setDel] = useState(false);
   const [sendRes, setSendRes] = useState<{ message: string; sent: string[]; skipped: { name: string; reason: string }[] } | null>(null);
   const send = useSave({ invalidate: ['workers', 'devices'] });
+  const gender = useSave({ invalidate: ['workers', 'worker'] });
   const ids = useSave({ invalidate: ['workers', 'worker', 'unlinked'], onSuccess: (r: any) => alert(r.message) });
   const { data, isLoading } = useWorkers({ site_id: siteId || undefined, agency_id: agency || undefined, status });
   const agencies = useAgencies().data ?? [];
@@ -38,6 +39,15 @@ export default function Workers() {
     { key: 'name', header: 'Worker', sort: (w) => w.name, cell: (w) => (
       <div className="flex items-center gap-2"><Avatar name={w.name} file={w.photo_file} size={28} /><div><div className="font-semibold text-slate-900">{w.name}</div><div className="text-[11px] text-slate-500">{w.code}{w.mobile ? ` · ${w.mobile}` : ''}</div></div></div>
     ) },
+    { key: 'gender', header: 'M/F', sort: (w) => w.gender ?? '', text: (w) => (w.gender === 'female' ? 'F' : w.gender === 'male' ? 'M' : ''), cell: (w) => {
+      const g = w.gender === 'female' ? 'F' : w.gender === 'male' ? 'M' : '';
+      // Click to switch M ↔ F (blank → M).
+      return (
+        <button type="button" disabled={!can('write') || gender.isPending} title={can('write') ? 'Click to change M / F' : undefined}
+          onClick={(e) => { e.stopPropagation(); gender.mutate({ method: 'post', url: '/api/workers/bulk', body: { ids: [w.id], set: { gender: w.gender === 'male' ? 'female' : 'male' } } }); }}
+          className={cx('h-6 w-7 rounded-md text-xs font-bold', g === 'M' ? 'bg-sky-100 text-sky-800' : g === 'F' ? 'bg-pink-100 text-pink-800' : 'bg-slate-100 text-slate-400')}>{g || '?'}</button>
+      );
+    } },
     { key: 'agency', header: 'Agency', sort: (w) => w.agency_name ?? '', cell: (w) => w.agency_name ?? <span className="text-amber-700">— not set —</span> },
     { key: 'work', header: 'Work', sort: (w) => w.work_type ?? '', cell: (w) => w.work_type ?? <span className="text-slate-400">—</span> },
     ...(isAdmin ? [{ key: 'rate', header: 'Rate', sort: (w: any) => Number(w.rate), cell: (w: any) => (Number(w.rate) ? `₹${Number(w.rate)}/${w.rate_type === 'day' ? 'day' : 'hr'}` : <span className="text-slate-400">—</span>), className: 'text-right tabular-nums', headClassName: 'text-right' }] : []),
@@ -107,7 +117,7 @@ function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void
   const isAdmin = useIsAdmin();
   const KEEP = '__keep';
   const [rm, setRm] = useState(false);
-  const [f, setF] = useState({ agency_id: KEEP, work_type_id: KEEP, site_id: KEEP, pay_to: KEEP, rate_type: KEEP, rate: '', employment_type: KEEP, status: KEEP });
+  const [f, setF] = useState({ agency_id: KEEP, work_type_id: KEEP, site_id: KEEP, pay_to: KEEP, rate_type: KEEP, rate: '', employment_type: KEEP, status: KEEP, gender: KEEP });
   const save = useSave({ invalidate: ['workers', 'agencies', 'worker'], onSuccess: onDone });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
   const body: Record<string, unknown> = {};
@@ -119,6 +129,7 @@ function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void
   if (f.rate !== '') body.rate = Number(f.rate);
   if (f.employment_type !== KEEP) body.employment_type = f.employment_type;
   if (f.status !== KEEP) body.status = f.status;
+  if (f.gender !== KEEP) body.gender = f.gender;
   const keep = <option value={KEEP}>— keep as is —</option>;
   return (
     <Modal open onClose={onClose} title={`Change ${ids.length} worker(s)`} footer={<>
@@ -129,6 +140,7 @@ function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void
         <Field label="Agency" className="sm:col-span-2"><select className="input" value={f.agency_id} onChange={set('agency_id')}>{keep}<option value="">No agency (direct)</option>{agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
         <Field label="Type of work"><select className="input" value={f.work_type_id} onChange={set('work_type_id')}>{keep}<option value="">— none —</option>{types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
         <Field label="Paid to" hint={f.agency_id !== KEEP && f.agency_id ? 'Choosing an agency sets this to Agency' : undefined}><select className="input" value={f.pay_to} onChange={set('pay_to')}>{keep}<option value="agency">Agency</option><option value="worker">Worker directly</option></select></Field>
+        <Field label="Gender (M / F)"><select className="input" value={f.gender} onChange={set('gender')}>{keep}<option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select></Field>
         <Field label="Employment"><select className="input" value={f.employment_type} onChange={set('employment_type')}>{keep}<option value="contract">Contract based</option><option value="permanent">Permanent</option></select></Field>
         {isAdmin && <>
           <Field label="Rate per"><select className="input" value={f.rate_type} onChange={set('rate_type')}>{keep}<option value="hour">Hour</option><option value="day">Day</option></select></Field>
