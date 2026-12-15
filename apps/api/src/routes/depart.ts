@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { addDays, addMonths, applyRules, payFor, round2, ruleDayHours, todayIST, withRules, type AttRules } from '@afb/shared';
+import { addDays, addMonths, applyRules, round2, ruleDayHours, todayIST, withRules, type AttRules } from '@afb/shared';
 import { attendanceSettings, sql } from '../db';
 import { parse } from '../lib/validate';
 import { requireAdmin, siteScope } from '../lib/auth';
@@ -18,6 +18,21 @@ export default async function departRoutes(app: FastifyInstance) {
   const departAgencies = () => sql`select a.id, a.name, a.mobile, a.depart_pay, a.att_rules from agencies a where a.is_active and a.is_depart order by a.name`;
 
   app.get('/api/depart/agencies', async (req) => { requireAdmin(req); return departAgencies(); });
+
+  /** Bulk per-person day rate from an effective date (same date again = replaced). rate = null removes that date's rate. */
+  app.post('/api/depart/rates', async (req) => {
+    requireAdmin(req);
+    const b = parse(z.object({ worker_ids: z.array(z.string().uuid()).min(1).max(1000), rate: z.coerce.number().min(0).max(100000).nullable(), effective_from: date }), req.body);
+    await sql.begin(async (tx) => {
+      for (const w of b.worker_ids) {
+        if (b.rate === null) await tx`delete from worker_rates where worker_id = ${w} and effective_from = ${b.effective_from}`;
+        else await tx`insert into worker_rates (worker_id, rate, effective_from, created_by) values (${w}, ${b.rate}, ${b.effective_from}, ${req.auth.id})
+          on conflict (worker_id, effective_from) do update set rate = excluded.rate, created_by = excluded.created_by, created_at = now()`;
+      }
+    });
+    await logActivity(req.auth.id, 'depart.rates', `${b.worker_ids.length} worker(s): ${b.rate === null ? 'removed rate' : `₹${b.rate}/day`} from ${b.effective_from}`);
+    return { message: b.rate === null ? `Rate from ${b.effective_from} removed for ${b.worker_ids.length} worker(s)` : `₹${b.rate}/day from ${b.effective_from} set for ${b.worker_ids.length} worker(s)` };
+  });
 
   /** Attendance rules of one agency (client sets them; nothing is hard coded). */
   app.put('/api/agencies/:id/att-rules', async (req: FastifyRequest<{ Params: { id: string } }>) => {
@@ -76,12 +91,20 @@ export default async function departRoutes(app: FastifyInstance) {
     // A payment line counts for the month its period starts in.
     const lines = wids.length ? await sql`select l.worker_id, l.amount::float as amount, to_char(p.period_from, 'YYYY-MM') as m, to_char(p.pay_date, 'YYYY-MM-DD') as pay_date
       from payment_lines l join payments p on p.id = l.payment_id where not p.is_deleted and l.worker_id in ${sql(wids)} and p.period_from between ${from} and ${to}` : [];
+    // Per-person rates with effective dates (newest first per worker).
+    const wrates = wids.length ? await sql`select worker_id, rate::float as rate, to_char(effective_from, 'YYYY-MM-DD') as eff from worker_rates where worker_id in ${sql(wids)} order by effective_from desc` : [];
     const ruleOf = new Map<string, AttRules>(agencies.filter((a) => a.att_rules?.enabled).map((a) => [a.id as string, withRules(a.att_rules)]));
     const rows = people.map((p) => {
       const r = rates.find((x) => x.agency_id === p.worker.agency_id);
       const rule = ruleOf.get(p.worker.agency_id ?? '');
       const mine = lines.filter((l) => l.worker_id === p.worker.id);
       const attx: Record<string, { h: number; ot: number; st: string; n: string[] }> = {};
+      const hist = wrates.filter((x) => x.worker_id === p.worker.id);
+      const fullH = rule ? ruleDayHours(rule) || dayHours : dayHours;
+      const baseDay = r ? Number(r.rate) : p.worker.rate_type === 'day' ? Number(p.worker.rate) || 0 : (Number(p.worker.rate) || 0) * fullH;
+      // Day rate on a date: the person's own rate from its effective date, else the agency rate, else the worker's rate.
+      const rateOn = (d: string) => hist.find((x) => x.eff <= d)?.rate ?? baseDay;
+      const hourlyOnly = !r && p.worker.rate_type !== 'day';
       const ms = months.map((m) => {
         const days = p.days.filter((d) => d.date >= m.from && d.date <= m.to);
         const paid = round2(mine.filter((l) => l.m === m.from.slice(0, 7)).reduce((s, l) => s + Number(l.amount), 0));
@@ -89,7 +112,7 @@ export default async function departRoutes(app: FastifyInstance) {
           // Agency rules: every day counted in hours (shift, grace, miss punch, OT); a day's pay = hours ÷ full-day hours × day rate.
           const full = ruleDayHours(rule) || dayHours;
           let miss = 0;
-          let hours = 0, ot = 0, present = 0, short = 0, missOk = 0, missAbsent = 0;
+          let hours = 0, ot = 0, present = 0, short = 0, missOk = 0, missAbsent = 0, earnedSum = 0;
           for (const d of days) {
             const x = applyRules(rule, d, miss);
             if (x.status === 'miss_ok' || x.status === 'miss_absent') miss++;
@@ -98,22 +121,27 @@ export default async function departRoutes(app: FastifyInstance) {
             attx[d.date] = { h: x.hours, ot: x.ot, st: x.status, n: x.notes };
             hours += x.hours; ot += x.ot;
             if (x.hours > 0) { present++; if (x.hours < full) short += full - x.hours; }
+            earnedSum += ((x.hours + x.ot * (Number(rule.ot_rate) || 1)) / full) * rateOn(d.date);
           }
-          const dayRate = r ? Number(r.rate) : p.worker.rate_type === 'day' ? Number(p.worker.rate) || 0 : (Number(p.worker.rate) || 0) * full;
-          const paidHours = hours + ot * (Number(rule.ot_rate) || 1);
-          const earned = round2((paidHours / full) * dayRate);
+          const earned = round2(earnedSum);
           return { ...m, present, hours: round2(hours), days: round2(hours / full), ot: round2(ot), short: round2(short), miss_ok: missOk, miss_absent: missAbsent, earned, paid, balance: round2(earned - paid) };
         }
         const present = days.filter((d) => d.punches > 0 || d.hours > 0).length;
         const hours = round2(days.reduce((s, d) => s + d.hours, 0));
         const dd = round2(hours / dayHours);
-        const earned = r ? round2((r.basis === 'hours' ? dd : present) * Number(r.rate)) : payFor(days, p.worker.rate_type, Number(p.worker.rate) || 0).amount;
+        const earned = round2(days.reduce((sum, d) => {
+          const own = hist.find((x) => x.eff <= d.date);
+          if (!own && hourlyOnly) return sum + d.hours * (Number(p.worker.rate) || 0);
+          if (r?.basis === 'hours') return sum + (d.hours / dayHours) * rateOn(d.date);
+          return sum + (d.punches > 0 || d.hours > 0 ? rateOn(d.date) : 0);
+        }, 0));
         return { ...m, present, hours, days: dd, ot: 0, short: 0, miss_ok: 0, miss_absent: 0, earned, paid, balance: round2(earned - paid) };
       }).filter((m) => m.earned > 0 || m.paid > 0);
       const sum = (k: 'present' | 'hours' | 'days' | 'earned' | 'paid' | 'balance' | 'ot' | 'short' | 'miss_ok' | 'miss_absent') => round2(ms.reduce((s, m) => s + m[k], 0));
       return {
         id: p.worker.id, code: p.worker.code, device_pin: p.worker.device_pin, name: p.worker.name, agency_id: p.worker.agency_id, agency_name: p.worker.agency_name,
-        basis: r ? r.basis : p.worker.rate_type === 'day' ? 'headcount' : 'hour', rate: r ? Number(r.rate) : Number(p.worker.rate) || 0,
+        basis: hist.length || r || p.worker.rate_type === 'day' ? (r?.basis ?? 'headcount') : 'hour', rate: hist.length ? rateOn(todayIST()) : r ? Number(r.rate) : Number(p.worker.rate) || 0,
+        base_rate: baseDay, rate_hist: hist.map((x) => ({ rate: x.rate, from: x.eff })),
         present: sum('present'), hours: sum('hours'), days: sum('days'), earned: sum('earned'), paid: sum('paid'), balance: sum('balance'),
         ot: sum('ot'), short: sum('short'), miss_ok: sum('miss_ok'), miss_absent: sum('miss_absent'), ruled: !!rule,
         due_months: ms.filter((m) => m.balance > 0).map((m) => m.label),

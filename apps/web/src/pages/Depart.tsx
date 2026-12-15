@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, IndianRupee, Settings2, Wand2 } from 'lucide-react';
+import { Tag, CalendarDays, IndianRupee, Settings2, Wand2 } from 'lucide-react';
 import { applyRules, dateRange, fmtDate, money, ruleDayHours, todayIST, withRules, type AttRules } from '@afb/shared';
 import { api, qs, useSave } from '@/lib/api';
 import { useSiteId } from '@/lib/hooks';
@@ -11,7 +11,7 @@ import { Empty, Field, Loading, Modal, Spinner, cx } from '@/components/ui';
 
 type Month = { from: string; to: string; label: string; present: number; hours: number; days: number; ot: number; short: number; miss_ok: number; miss_absent: number; earned: number; paid: number; balance: number };
 type DayX = { h: number; ot: number; st: string; n: string[] };
-type Row = { id: string; code: string; device_pin: string | null; name: string; agency_id: string; agency_name: string; present: number; hours: number; days: number; basis: string; rate: number; earned: number; paid: number; last_paid: string | null; balance: number; due_months: string[]; months: Month[]; att: Record<string, number>; ot: number; short: number; miss_ok: number; miss_absent: number; ruled: boolean; attx?: Record<string, DayX>; raw: Record<string, string> };
+type Row = { id: string; code: string; device_pin: string | null; name: string; agency_id: string; agency_name: string; present: number; hours: number; days: number; basis: string; rate: number; earned: number; paid: number; last_paid: string | null; balance: number; due_months: string[]; months: Month[]; att: Record<string, number>; ot: number; short: number; miss_ok: number; miss_absent: number; ruled: boolean; attx?: Record<string, DayX>; raw: Record<string, string>; base_rate: number; rate_hist: { rate: number; from: string }[] };
 const sumBy = (rows: Row[], f: (r: Row) => number) => rows.reduce((s, r) => s + (Number(f(r)) || 0), 0);
 const monthOptions = () => { const out: { v: string; l: string }[] = []; const t = todayIST(); for (let i = 0; i < 12; i++) { const d = new Date(Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1 - i, 1)); out.push({ v: d.toISOString().slice(0, 7), l: d.toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }) }); } return out; };
 
@@ -28,6 +28,7 @@ export default function Depart() {
   const [open, setOpen] = useState(false);
   const [att, setAtt] = useState(false);
   const [rules, setRules] = useState(false);
+  const [rateBox, setRateBox] = useState(false);
   useEffect(() => { setSel([]); setAmt({}); }, [month, agencyId, siteId]);
   const agency = (all.data ?? []).find((a) => a.id === agencyId);
   const ruled = (q.data?.rows ?? []).some((w) => w.ruled);
@@ -55,7 +56,13 @@ export default function Depart() {
       { key: 'short', header: 'Short hrs', cell: (w: Row) => (w.short ? <span className="text-[#B10E1C]">{n2(w.short)}</span> : <span className="text-slate-300">—</span>), sort: (w: Row) => w.short, className: 'text-right', total: (x: Row[]) => n2(sumBy(x, (w) => w.short)) },
       { key: 'miss', header: 'Miss punch', cell: (w: Row) => (w.miss_ok || w.miss_absent ? <span>{w.miss_ok ? <span className="text-amber-700">{w.miss_ok} ok</span> : null}{w.miss_ok && w.miss_absent ? ' · ' : ''}{w.miss_absent ? <span className="text-[#B10E1C]">{w.miss_absent} absent</span> : null}</span> : <span className="text-slate-300">—</span>), sort: (w: Row) => w.miss_ok + w.miss_absent, className: 'text-right' },
     ] as Column<Row>[] : []),
-    { key: 'rate', header: 'Rate', cell: (w) => `₹${w.rate}/${w.basis === 'hour' ? 'hr' : 'day'}`, sort: (w) => w.rate, className: 'text-right' },
+    { key: 'rate', header: 'Rate', sort: (w) => w.rate, className: 'text-right', text: (w) => w.rate,
+      cell: (w) => (
+        <span title={w.rate_hist.length ? ['Rate history:', ...w.rate_hist.map((h) => `₹${h.rate}/day from ${fmtDate(h.from)}`), `before: ₹${w.base_rate}/day`].join('\n') : undefined}>
+          ₹{w.rate}/{w.basis === 'hour' ? 'hr' : 'day'}
+          {w.rate_hist.length > 0 && <span className="ml-1 rounded bg-sky-50 px-1 text-[10px] text-sky-800">from {fmtDate(w.rate_hist[0].from).slice(0, 5)}</span>}
+        </span>
+      ) },
     { key: 'earned', header: 'Earned', cell: (w) => money(w.earned), sort: (w) => w.earned, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.earned)) },
     { key: 'paid', header: 'Paid', cell: (w) => (w.paid ? <span className="text-[#0E700E]" title={w.last_paid ? `last ${fmtDate(w.last_paid)}` : ''}>{money(w.paid)}</span> : <span className="text-slate-300">—</span>), sort: (w) => w.paid, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.paid)) },
     { key: 'bal', header: 'Balance', cell: (w) => <b className={w.balance > 0 ? 'text-[#B10E1C]' : 'text-[#0E700E]'}>{money(w.balance)}</b>, sort: (w) => w.balance, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.balance)) },
@@ -84,6 +91,7 @@ export default function Depart() {
         <label className="flex items-center gap-1.5 text-xs text-slate-600"><input type="checkbox" checked={onlyDue} onChange={(e) => setOnlyDue(e.target.checked)} /> Only with balance</label>
         {label && <span className="text-xs text-slate-500">{label}</span>}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          {sel.length > 0 && <button className="btn-secondary btn-sm" title="Change the per-day rate of the ticked workers from a date" onClick={() => setRateBox(true)}><Tag className="h-4 w-4" /> Set rate ({sel.length})</button>}
           {sel.length > 0 && <button className="btn-secondary btn-sm" title="Set Pay now = balance for the ticked workers" onClick={() => setAmt((p) => { const n = { ...p }; for (const w of rows) if (sel.includes(w.id)) n[w.id] = String(Math.max(0, w.balance)); return n; })}><Wand2 className="h-4 w-4" /> Fill balance</button>}
           <button className="btn-secondary btn-sm" disabled={!rows.length} onClick={() => setAtt(true)}><CalendarDays className="h-4 w-4" /> View attendance{sel.length ? ` (${sel.length})` : ''}</button>
           <button className="btn-primary btn-sm" disabled={!chosen.length} onClick={() => setOpen(true)}><IndianRupee className="h-4 w-4" /> Pay {chosen.length ? `${chosen.length} · ${money(total)}` : ''}</button>
@@ -98,6 +106,7 @@ export default function Depart() {
         </>
       )}
       {open && q.data && <PaySummary rows={chosen} pay={pay} siteId={siteId} dayHours={dh} onClose={() => setOpen(false)} onDone={() => { setOpen(false); setSel([]); setAmt({}); }} />}
+      {rateBox && <RateDialog rows={(q.data?.rows ?? []).filter((w) => sel.includes(w.id))} onClose={() => setRateBox(false)} />}
       {rules && agency && <RulesDialog agency={agency} onClose={() => setRules(false)} />}
       {att && q.data && <AttendanceView rows={sel.length ? rows.filter((w) => sel.includes(w.id)) : rows} months={q.data.months} dayHours={dh} onClose={() => setAtt(false)} />}
     </div>
@@ -349,6 +358,46 @@ function RulesDialog({ agency, onClose }: { agency: any; onClose: () => void }) 
           </table>
         </div>
       </div>
+    </Modal>
+  );
+}
+
+/** Bulk per-person day rate from an effective date; earlier days keep their old rate. */
+function RateDialog({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
+  const [rate, setRate] = useState('');
+  const [from, setFrom] = useState(`${todayIST().slice(0, 7)}-01`);
+  const save = useSave({ invalidate: ['depart'], onSuccess: (r: any) => { alert(r.message); onClose(); } });
+  const ws = [...rows].sort((a, b) => (Number(a.device_pin) || 1e9) - (Number(b.device_pin) || 1e9));
+  const go = (value: number | null) => {
+    const msg = value === null ? `Remove the rate set from ${fmtDate(from)} for ${ws.length} worker(s)?` : `Set ₹${value}/day from ${fmtDate(from)} for ${ws.length} worker(s)?\n\nDays before ${fmtDate(from)} keep their old rate; balances are worked out again.`;
+    if (confirm(msg)) save.mutate({ method: 'post', url: '/api/depart/rates', body: { worker_ids: ws.map((w) => w.id), rate: value, effective_from: from } });
+  };
+  return (
+    <Modal size="lg" open onClose={onClose} title={`Set rate — ${ws.length} worker(s)`} footer={<>
+      <button className="btn-ghost mr-auto text-red-600" disabled={save.isPending} onClick={() => go(null)}>Remove rate of this date</button>
+      <button className="btn-secondary" onClick={onClose}>Cancel</button>
+      <button className="btn-primary" disabled={save.isPending || rate === '' || Number(rate) < 0} onClick={() => go(Number(rate))}>{save.isPending && <Spinner />} Save rate</button>
+    </>}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="New rate (per person per day)"><span className="flex items-center gap-2"><span className="text-lg font-semibold text-slate-500">₹</span><input className="input text-lg font-semibold" inputMode="decimal" autoFocus placeholder="e.g. 550" value={rate} onChange={(e) => setRate(e.target.value.replace(/[^0-9.]/g, ''))} /></span></Field>
+        <Field label="Effective from" hint="This rate is used from this date on"><DateInput value={from} onChange={setFrom} /></Field>
+      </div>
+      <div className="mt-3 max-h-[45vh] overflow-y-auto rounded-lg border border-line">
+        <table className="w-full text-xs tabular-nums">
+          <thead className="sticky top-0 bg-slate-50 text-slate-500"><tr><th className="px-2 py-1 text-right">ID</th><th className="px-2 py-1 text-left">Worker</th><th className="px-2 py-1 text-left">Agency</th><th className="px-2 py-1 text-right">Rate now</th><th className="px-2 py-1 text-left">Earlier changes</th><th className="px-2 py-1 text-right">New</th></tr></thead>
+          <tbody>{ws.map((w) => (
+            <tr key={w.id} className="border-t border-slate-100">
+              <td className="px-2 py-1 text-right text-slate-400">{w.device_pin}</td>
+              <td className="px-2 py-1 font-medium">{w.name}</td>
+              <td className="px-2 py-1 text-slate-500">{w.agency_name}</td>
+              <td className="px-2 py-1 text-right">₹{w.rate}</td>
+              <td className="px-2 py-1 text-slate-500">{w.rate_hist.length ? w.rate_hist.map((h) => `₹${h.rate} from ${fmtDate(h.from)}`).join(', ') : `agency ₹${w.base_rate}`}</td>
+              <td className="px-2 py-1 text-right font-semibold text-brand-700">{rate ? `₹${rate}` : ''}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="mt-2 text-xs text-slate-500">Days before the effective date keep the old rate. Already-paid money stays; balances are worked out again with the new rate.</p>
     </Modal>
   );
 }
