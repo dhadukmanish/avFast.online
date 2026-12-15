@@ -292,9 +292,9 @@ function AttendanceView({ rows, months, dayHours, onClose }: { rows: Row[]; mont
 /** One labelled line of the rules form (top level, so inputs keep focus while typing). */
 function Row_({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
-    <div className="grid items-center gap-2 border-b border-slate-100 py-2 sm:grid-cols-[190px_1fr]">
-      <div className="text-sm font-medium">{label}{hint && <div className="text-[11px] font-normal text-slate-500">{hint}</div>}</div>
-      <div className="flex flex-wrap items-center gap-2">{children}</div>
+    <div className="grid items-center gap-x-3 gap-y-1 border-b border-slate-100 py-2.5 last:border-0 sm:grid-cols-[120px_1fr]">
+      <div className="text-sm font-semibold text-slate-800">{label}{hint && <div className="text-[11px] font-normal leading-tight text-slate-500">{hint}</div>}</div>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">{children}</div>
     </div>
   
   );
@@ -306,11 +306,17 @@ function RulesDialog({ agency, onClose }: { agency: any; onClose: () => void }) 
   const save = useSave({ invalidate: ['depart', 'depart-agencies'], success: 'Rules saved', onSuccess: onClose });
   const set = <K extends keyof AttRules>(k: K, v: AttRules[K]) => setF((p) => ({ ...p, [k]: v }));
   const num = (k: keyof AttRules) => (e: { target: { value: string } }) => set(k, (Number(e.target.value) || 0) as any);
-  const time = (k: keyof AttRules) => <input type="time" className="input !py-1" value={String(f[k])} onChange={(e) => set(k, e.target.value as any)} />;
-  const box = (k: keyof AttRules, unit: string) => <span className="flex items-center gap-1"><input className="input !w-20 !py-1 text-right" inputMode="decimal" value={String(f[k])} onChange={num(k)} /><span className="text-xs text-slate-500">{unit}</span></span>;
-  const mode = (k: 'late_mode' | 'early_mode') => (
-    <select className="input !w-auto !py-1" value={f[k]} onChange={(e) => set(k, e.target.value as any)}><option value="fixed">cut fixed minutes</option><option value="actual">count real time</option></select>
+  const time = (k: keyof AttRules) => <input type="time" className="input !w-[112px] !px-2 !py-1 text-sm tabular-nums" value={String(f[k])} onChange={(e) => set(k, e.target.value as any)} />;
+  const box = (k: keyof AttRules, unit: string) => (
+    <span className="inline-flex items-center overflow-hidden rounded-lg ring-1 ring-slate-300 focus-within:ring-2 focus-within:ring-brand-400">
+      <input className="w-12 bg-white px-2 py-1 text-right text-sm tabular-nums outline-none" inputMode="decimal" value={String(f[k])} onChange={num(k)} />
+      {unit && <span className="bg-slate-50 px-1.5 py-1 text-[11px] text-slate-500">{unit}</span>}
+    </span>
   );
+  const mode = (k: 'late_mode' | 'early_mode') => (
+    <select className="input !w-auto !py-1 text-sm" value={f[k]} onChange={(e) => set(k, e.target.value as any)}><option value="fixed">cut fixed</option><option value="actual">count real time</option></select>
+  );
+  const t = (x: string) => <span className="text-xs text-slate-500">{x}</span>;
   const full = ruleDayHours(f);
   const samples: [string, string | null][] = [[f.shift_start, f.shift_end], ['08:29', '17:45'], ['08:42', '18:00'], ['09:20', '18:00'], ['08:00', '17:10'], ['08:00', '12:30'], ['08:00', '20:30'], ['07:55', '03:40'], ['08:05', null]];
   return (
@@ -318,19 +324,22 @@ function RulesDialog({ agency, onClose }: { agency: any; onClose: () => void }) 
       <button className="btn-secondary" onClick={onClose}>Cancel</button>
       <button className="btn-primary" disabled={save.isPending} onClick={() => save.mutate({ method: 'put', url: `/api/agencies/${agency.id}/att-rules`, body: f })}>{save.isPending && <Spinner />} Save rules</button>
     </>}>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-5 lg:grid-cols-[1.15fr_1fr]">
         <div>
-          <label className="mb-2 flex items-center gap-2 rounded-lg bg-brand-50 px-3 py-2 text-sm font-semibold"><input type="checkbox" checked={f.enabled} onChange={(e) => set('enabled', e.target.checked)} /> Use these rules for {agency.name}</label>
-          <Row_ label="1. Shift" hint={`Full day = ${full} h`}>{time('shift_start')}<span>to</span>{time('shift_end')}<span className="text-xs text-slate-500">lunch</span>{box('lunch_min', 'min')}</Row_>
-          <Row_ label="2a. Late IN" hint="IN up to grace = from shift start">grace {box('late_grace_min', 'min')} then {mode('late_mode')}{f.late_mode === 'fixed' && box('late_cut_min', 'min')}</Row_>
-          <Row_ label="2b. Early OUT" hint="OUT within grace = to shift end">grace {box('early_grace_min', 'min')} then {mode('early_mode')}{f.early_mode === 'fixed' && box('early_cut_min', 'min')}</Row_>
-          <Row_ label="3. Half day" hint="Left before this time">before {time('half_day_before')} at least {box('half_day_min_hours', 'h')}</Row_>
-          <Row_ label="4. Miss punch / month" hint="IN only, no OUT">{box('miss_allowed', 'allowed')}<select className="input !w-auto !py-1" value={f.miss_count} onChange={(e) => set('miss_count', e.target.value as any)}><option value="full">count full day</option><option value="to_end">count IN → shift end</option></select><span className="text-xs text-slate-500">more = absent</span></Row_>
-          <Row_ label="5. OT" hint="Time between these = OT hours"><input type="checkbox" checked={f.ot_enabled} onChange={(e) => set('ot_enabled', e.target.checked)} />{time('ot_start')}<span>to</span>{time('ot_end')}<span className="text-xs text-slate-500">rate ×</span>{box('ot_rate', '')}<span className="text-xs text-slate-500">min</span>{box('ot_min_min', 'min')}</Row_>
+          <label className={cx('mb-1 flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ring-1', f.enabled ? 'bg-emerald-50 text-emerald-900 ring-emerald-200' : 'bg-slate-50 text-slate-700 ring-slate-200')}><input type="checkbox" checked={f.enabled} onChange={(e) => set('enabled', e.target.checked)} /> {f.enabled ? 'Rules ON' : 'Rules OFF'} — use these rules for {agency.name}</label>
+          <Row_ label="1. Shift" hint={`Full day = ${full} h`}>{time('shift_start')}{t('to')}{time('shift_end')}{t('lunch')}{box('lunch_min', 'min')}</Row_>
+          <Row_ label="2. Late IN" hint="Within grace = from shift start">{t('grace')}{box('late_grace_min', 'min')}{t('then')}{mode('late_mode')}{f.late_mode === 'fixed' && box('late_cut_min', 'min')}</Row_>
+          <Row_ label="3. Early OUT" hint="Within grace = to shift end">{t('grace')}{box('early_grace_min', 'min')}{t('then')}{mode('early_mode')}{f.early_mode === 'fixed' && box('early_cut_min', 'min')}</Row_>
+          <Row_ label="4. Half day" hint="Left before this time">{t('before')}{time('half_day_before')}{t('at least')}{box('half_day_min_hours', 'h')}</Row_>
+          <Row_ label="5. Miss punch" hint="IN only, no OUT — per month">{box('miss_allowed', 'allowed')}<select className="input !w-auto !py-1 text-sm" value={f.miss_count} onChange={(e) => set('miss_count', e.target.value as any)}><option value="full">count full day</option><option value="to_end">count IN → shift end</option></select>{t('more = absent')}</Row_>
+          <Row_ label="6. OT" hint="Time between these = OT hours">
+            <label className="flex items-center gap-1.5 text-xs font-semibold"><input type="checkbox" checked={f.ot_enabled} onChange={(e) => set('ot_enabled', e.target.checked)} /> On</label>
+            <span className={cx('flex flex-wrap items-center gap-2', !f.ot_enabled && 'pointer-events-none opacity-40')}>{time('ot_start')}{t('to')}{time('ot_end')}{t('rate ×')}{box('ot_rate', '')}{t('count if ≥')}{box('ot_min_min', 'min')}</span>
+          </Row_>
           <p className="mt-2 text-[11px] text-slate-500">Pay = (hours + OT × rate) ÷ {full} h × day rate. Machine punches are not changed. Night punches up to the "day change hour" in Settings count for the previous day.</p>
         </div>
         <div>
-          <div className="mb-1 text-sm font-semibold">Examples with these rules</div>
+          <div className="mb-1 text-sm font-semibold">Examples with these rules <span className="font-normal text-slate-500">— change a value, these update</span></div>
           <table className="w-full overflow-hidden rounded-lg text-xs tabular-nums ring-1 ring-line">
             <thead className="bg-slate-50 text-slate-500"><tr><th className="px-2 py-1 text-left">IN</th><th className="px-2 py-1 text-left">OUT</th><th className="px-2 py-1 text-right">Hours</th><th className="px-2 py-1 text-right">OT</th><th className="px-2 py-1 text-left">Why</th></tr></thead>
             <tbody>{samples.map(([i, o], k) => {
