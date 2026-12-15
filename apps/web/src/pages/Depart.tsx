@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, IndianRupee, Wand2 } from 'lucide-react';
-import { dateRange, fmtDate, money, todayIST } from '@afb/shared';
+import { CalendarDays, IndianRupee, Settings2, Wand2 } from 'lucide-react';
+import { applyRules, dateRange, fmtDate, money, ruleDayHours, todayIST, withRules, type AttRules } from '@afb/shared';
 import { api, qs, useSave } from '@/lib/api';
 import { useSiteId } from '@/lib/hooks';
 import { n2 } from '@/lib/payout';
@@ -9,8 +9,9 @@ import { DataTable, type Column } from '@/components/DataTable';
 import { DateInput } from '@/components/DateInput';
 import { Empty, Field, Loading, Modal, Spinner, cx } from '@/components/ui';
 
-type Month = { from: string; to: string; label: string; present: number; hours: number; days: number; earned: number; paid: number; balance: number };
-type Row = { id: string; code: string; device_pin: string | null; name: string; agency_id: string; agency_name: string; present: number; hours: number; days: number; basis: string; rate: number; earned: number; paid: number; last_paid: string | null; balance: number; due_months: string[]; months: Month[]; att: Record<string, number> };
+type Month = { from: string; to: string; label: string; present: number; hours: number; days: number; ot: number; short: number; miss_ok: number; miss_absent: number; earned: number; paid: number; balance: number };
+type DayX = { h: number; ot: number; st: string; n: string[] };
+type Row = { id: string; code: string; device_pin: string | null; name: string; agency_id: string; agency_name: string; present: number; hours: number; days: number; basis: string; rate: number; earned: number; paid: number; last_paid: string | null; balance: number; due_months: string[]; months: Month[]; att: Record<string, number>; ot: number; short: number; miss_ok: number; miss_absent: number; ruled: boolean; attx?: Record<string, DayX>; raw: Record<string, string> };
 const sumBy = (rows: Row[], f: (r: Row) => number) => rows.reduce((s, r) => s + (Number(f(r)) || 0), 0);
 const monthOptions = () => { const out: { v: string; l: string }[] = []; const t = todayIST(); for (let i = 0; i < 12; i++) { const d = new Date(Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1 - i, 1)); out.push({ v: d.toISOString().slice(0, 7), l: d.toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }) }); } return out; };
 
@@ -26,7 +27,10 @@ export default function Depart() {
   const [amt, setAmt] = useState<Record<string, string>>({});
   const [open, setOpen] = useState(false);
   const [att, setAtt] = useState(false);
+  const [rules, setRules] = useState(false);
   useEffect(() => { setSel([]); setAmt({}); }, [month, agencyId, siteId]);
+  const agency = (all.data ?? []).find((a) => a.id === agencyId);
+  const ruled = (q.data?.rows ?? []).some((w) => w.ruled);
   const rows = (q.data?.rows ?? []).filter((w) => !onlyDue || w.balance > 0 || sel.includes(w.id));
   const pay = (w: Row) => Number(amt[w.id]) || 0;
   const select = (ids: string[]) => {
@@ -46,6 +50,11 @@ export default function Depart() {
     { key: 'present', header: 'Days', cell: (w) => w.present, sort: (w) => w.present, className: 'text-right', total: (x) => sumBy(x, (w) => w.present) },
     { key: 'hours', header: 'Hours', cell: (w) => n2(w.hours), sort: (w) => w.hours, className: 'text-right', total: (x) => n2(sumBy(x, (w) => w.hours)) },
     { key: 'days', header: `÷${dh} days`, cell: (w) => n2(w.days), sort: (w) => w.days, className: 'text-right', total: (x) => n2(sumBy(x, (w) => w.days)) },
+    ...(ruled ? [
+      { key: 'ot', header: 'OT hrs', cell: (w: Row) => (w.ot ? <span className="text-violet-700">{n2(w.ot)}</span> : <span className="text-slate-300">—</span>), sort: (w: Row) => w.ot, className: 'text-right', total: (x: Row[]) => n2(sumBy(x, (w) => w.ot)) },
+      { key: 'short', header: 'Short hrs', cell: (w: Row) => (w.short ? <span className="text-[#B10E1C]">{n2(w.short)}</span> : <span className="text-slate-300">—</span>), sort: (w: Row) => w.short, className: 'text-right', total: (x: Row[]) => n2(sumBy(x, (w) => w.short)) },
+      { key: 'miss', header: 'Miss punch', cell: (w: Row) => (w.miss_ok || w.miss_absent ? <span>{w.miss_ok ? <span className="text-amber-700">{w.miss_ok} ok</span> : null}{w.miss_ok && w.miss_absent ? ' · ' : ''}{w.miss_absent ? <span className="text-[#B10E1C]">{w.miss_absent} absent</span> : null}</span> : <span className="text-slate-300">—</span>), sort: (w: Row) => w.miss_ok + w.miss_absent, className: 'text-right' },
+    ] as Column<Row>[] : []),
     { key: 'rate', header: 'Rate', cell: (w) => `₹${w.rate}/${w.basis === 'hour' ? 'hr' : 'day'}`, sort: (w) => w.rate, className: 'text-right' },
     { key: 'earned', header: 'Earned', cell: (w) => money(w.earned), sort: (w) => w.earned, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.earned)) },
     { key: 'paid', header: 'Paid', cell: (w) => (w.paid ? <span className="text-[#0E700E]" title={w.last_paid ? `last ${fmtDate(w.last_paid)}` : ''}>{money(w.paid)}</span> : <span className="text-slate-300">—</span>), sort: (w) => w.paid, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.paid)) },
@@ -71,6 +80,7 @@ export default function Depart() {
           <option value="">All months — still to pay</option>
           {monthOptions().map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}
         </select>
+        {agency && <button className={cx('btn-sm', agency.att_rules?.enabled ? 'btn-primary' : 'btn-secondary')} title="Attendance rules of this agency" onClick={() => setRules(true)}><Settings2 className="h-4 w-4" /> Rules{agency.att_rules?.enabled ? ' · ON' : ''}</button>}
         <label className="flex items-center gap-1.5 text-xs text-slate-600"><input type="checkbox" checked={onlyDue} onChange={(e) => setOnlyDue(e.target.checked)} /> Only with balance</label>
         {label && <span className="text-xs text-slate-500">{label}</span>}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
@@ -88,6 +98,7 @@ export default function Depart() {
         </>
       )}
       {open && q.data && <PaySummary rows={chosen} pay={pay} siteId={siteId} dayHours={dh} onClose={() => setOpen(false)} onDone={() => { setOpen(false); setSel([]); setAmt({}); }} />}
+      {rules && agency && <RulesDialog agency={agency} onClose={() => setRules(false)} />}
       {att && q.data && <AttendanceView rows={sel.length ? rows.filter((w) => sel.includes(w.id)) : rows} months={q.data.months} dayHours={dh} onClose={() => setAtt(false)} />}
     </div>
   );
@@ -202,8 +213,16 @@ function AttendanceView({ rows, months, dayHours, onClose }: { rows: Row[]; mont
   };
   const totals = ws.reduce((t, w) => { const x = stat(w); return { present: t.present + x.present, hours: t.hours + x.hours, earned: t.earned + x.earned, balance: t.balance + x.balance }; }, { present: 0, hours: 0, earned: 0, balance: 0 });
   const perDay = (d: string) => ws.filter((w) => (w.att[d] ?? 0) > 0).length;
-  const cell = (h: number | undefined, d: string) => {
+  const cell = (w: Row, d: string) => {
+    const h = w.att[d];
+    const x = w.attx?.[d];
     if (d > today) return <span className="text-slate-200">·</span>;
+    if (x) {
+      // Agency rules: counted hours; red = less than a full day, small violet = OT, M = miss punch.
+      if (x.st === 'miss_absent') return <span className="font-semibold text-rose-500">A<sup className="text-[8px]">M</sup></span>;
+      if (x.h <= 0 && x.ot <= 0) return x.st === 'absent' && !w.raw[d] ? <span className="text-slate-300">–</span> : <span className="font-semibold text-rose-500">A</span>;
+      return <span className={cx('font-semibold', x.h < dayHours ? 'text-[#B10E1C]' : 'text-emerald-700')}>{x.h.toFixed(1)}{x.ot > 0 && <sup className="ml-0.5 text-[9px] text-violet-700">+{x.ot.toFixed(1)}</sup>}{x.st === 'miss_ok' && <sup className="text-[8px] text-amber-600">M</sup>}</span>;
+    }
     if (h == null) return <span className="text-slate-300">–</span>;
     if (h <= 0) return <span className="font-semibold text-rose-500">A</span>;
     return <span className={cx('font-semibold', h < dayHours / 2 ? 'text-amber-700' : h >= dayHours ? 'text-emerald-700' : 'text-slate-800')}>{h.toFixed(1)}</span>;
@@ -215,6 +234,7 @@ function AttendanceView({ rows, months, dayHours, onClose }: { rows: Row[]; mont
           {list.map((x, i) => <button key={x.from} onClick={() => setMi(i)} className={cx('rounded-full px-4 py-1 text-sm font-semibold transition', i === mi ? 'bg-white text-brand-700 shadow' : 'text-slate-500 hover:text-slate-800')}>{x.label}</button>)}
         </div>
         <div className="ml-auto flex flex-wrap gap-3 text-[11px] text-slate-500">
+          {ws.some((w) => w.ruled) && <span><b className="text-[#B10E1C]">9.5</b> less than a day · <b className="text-violet-700">+2.0</b> OT · <b className="text-amber-600">M</b> miss punch · hover = punch time &amp; reason</span>}
           <span><b className="text-emerald-700">10.0</b> full day</span><span><b className="text-slate-800">7.5</b> hours</span><span><b className="text-amber-700">3.0</b> under half day</span><span><b className="text-rose-500">A</b> absent (set)</span><span><b className="text-slate-300">–</b> no punch</span>
         </div>
       </div>
@@ -242,7 +262,7 @@ function AttendanceView({ rows, months, dayHours, onClose }: { rows: Row[]; mont
               return (
                 <tr key={w.id} className={cx('hover:bg-brand-50/50', i % 2 ? 'bg-slate-50/40' : 'bg-white')}>
                   <td className="sticky left-0 z-[1] whitespace-nowrap border-b border-r border-slate-100 bg-inherit px-3 py-1.5 text-xs"><span className="mr-1.5 inline-block w-7 text-right text-slate-400">{w.device_pin}</span><b>{w.name}</b></td>
-                  {dates.map((d) => <td key={d} className={cx('border-b border-slate-100 px-0.5 py-1.5 text-center', wd(d) === 0 && 'bg-rose-50/50')}>{cell(w.att[d], d)}</td>)}
+                  {dates.map((d) => <td key={d} title={[w.raw[d] ? `Punch ${w.raw[d]}` : '', ...(w.attx?.[d]?.n ?? [])].filter(Boolean).join('\n') || undefined} className={cx('border-b border-slate-100 px-0.5 py-1.5 text-center', wd(d) === 0 && 'bg-rose-50/50')}>{cell(w, d)}</td>)}
                   <td className="border-b border-l border-slate-100 px-2 py-1.5 text-right font-bold">{x.present}</td>
                   <td className="border-b border-slate-100 px-2 py-1.5 text-right">{n2(x.hours)}</td>
                   <td className="border-b border-slate-100 px-2 py-1.5 text-right">{n2(x.hours / dayHours)}</td>
@@ -264,6 +284,61 @@ function AttendanceView({ rows, months, dayHours, onClose }: { rows: Row[]; mont
             </tr>
           </tfoot>
         </table>
+      </div>
+    </Modal>
+  );
+}
+
+/** One labelled line of the rules form (top level, so inputs keep focus while typing). */
+function Row_({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+  return (
+    <div className="grid items-center gap-2 border-b border-slate-100 py-2 sm:grid-cols-[190px_1fr]">
+      <div className="text-sm font-medium">{label}{hint && <div className="text-[11px] font-normal text-slate-500">{hint}</div>}</div>
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
+    </div>
+  
+  );
+}
+
+/** ⚙️ Attendance rules of one agency — the client decides every value; the examples below update as you type. */
+function RulesDialog({ agency, onClose }: { agency: any; onClose: () => void }) {
+  const [f, setF] = useState<AttRules>(withRules(agency.att_rules));
+  const save = useSave({ invalidate: ['depart', 'depart-agencies'], success: 'Rules saved', onSuccess: onClose });
+  const set = <K extends keyof AttRules>(k: K, v: AttRules[K]) => setF((p) => ({ ...p, [k]: v }));
+  const num = (k: keyof AttRules) => (e: { target: { value: string } }) => set(k, (Number(e.target.value) || 0) as any);
+  const time = (k: keyof AttRules) => <input type="time" className="input !py-1" value={String(f[k])} onChange={(e) => set(k, e.target.value as any)} />;
+  const box = (k: keyof AttRules, unit: string) => <span className="flex items-center gap-1"><input className="input !w-20 !py-1 text-right" inputMode="decimal" value={String(f[k])} onChange={num(k)} /><span className="text-xs text-slate-500">{unit}</span></span>;
+  const mode = (k: 'late_mode' | 'early_mode') => (
+    <select className="input !w-auto !py-1" value={f[k]} onChange={(e) => set(k, e.target.value as any)}><option value="fixed">cut fixed minutes</option><option value="actual">count real time</option></select>
+  );
+  const full = ruleDayHours(f);
+  const samples: [string, string | null][] = [[f.shift_start, f.shift_end], ['08:29', '17:45'], ['08:42', '18:00'], ['09:20', '18:00'], ['08:00', '17:10'], ['08:00', '12:30'], ['08:00', '20:30'], ['07:55', '03:40'], ['08:05', null]];
+  return (
+    <Modal size="xl" open onClose={onClose} title={`Attendance rules — ${agency.name}`} footer={<>
+      <button className="btn-secondary" onClick={onClose}>Cancel</button>
+      <button className="btn-primary" disabled={save.isPending} onClick={() => save.mutate({ method: 'put', url: `/api/agencies/${agency.id}/att-rules`, body: f })}>{save.isPending && <Spinner />} Save rules</button>
+    </>}>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div>
+          <label className="mb-2 flex items-center gap-2 rounded-lg bg-brand-50 px-3 py-2 text-sm font-semibold"><input type="checkbox" checked={f.enabled} onChange={(e) => set('enabled', e.target.checked)} /> Use these rules for {agency.name}</label>
+          <Row_ label="1. Shift" hint={`Full day = ${full} h`}>{time('shift_start')}<span>to</span>{time('shift_end')}<span className="text-xs text-slate-500">lunch</span>{box('lunch_min', 'min')}</Row_>
+          <Row_ label="2a. Late IN" hint="IN up to grace = from shift start">grace {box('late_grace_min', 'min')} then {mode('late_mode')}{f.late_mode === 'fixed' && box('late_cut_min', 'min')}</Row_>
+          <Row_ label="2b. Early OUT" hint="OUT within grace = to shift end">grace {box('early_grace_min', 'min')} then {mode('early_mode')}{f.early_mode === 'fixed' && box('early_cut_min', 'min')}</Row_>
+          <Row_ label="3. Half day" hint="Left before this time">before {time('half_day_before')} at least {box('half_day_min_hours', 'h')}</Row_>
+          <Row_ label="4. Miss punch / month" hint="IN only, no OUT">{box('miss_allowed', 'allowed')}<select className="input !w-auto !py-1" value={f.miss_count} onChange={(e) => set('miss_count', e.target.value as any)}><option value="full">count full day</option><option value="to_end">count IN → shift end</option></select><span className="text-xs text-slate-500">more = absent</span></Row_>
+          <Row_ label="5. OT" hint="Time between these = OT hours"><input type="checkbox" checked={f.ot_enabled} onChange={(e) => set('ot_enabled', e.target.checked)} />{time('ot_start')}<span>to</span>{time('ot_end')}<span className="text-xs text-slate-500">rate ×</span>{box('ot_rate', '')}<span className="text-xs text-slate-500">min</span>{box('ot_min_min', 'min')}</Row_>
+          <p className="mt-2 text-[11px] text-slate-500">Pay = (hours + OT × rate) ÷ {full} h × day rate. Machine punches are not changed. Night punches up to the "day change hour" in Settings count for the previous day.</p>
+        </div>
+        <div>
+          <div className="mb-1 text-sm font-semibold">Examples with these rules</div>
+          <table className="w-full overflow-hidden rounded-lg text-xs tabular-nums ring-1 ring-line">
+            <thead className="bg-slate-50 text-slate-500"><tr><th className="px-2 py-1 text-left">IN</th><th className="px-2 py-1 text-left">OUT</th><th className="px-2 py-1 text-right">Hours</th><th className="px-2 py-1 text-right">OT</th><th className="px-2 py-1 text-left">Why</th></tr></thead>
+            <tbody>{samples.map(([i, o], k) => {
+              const x = applyRules(f, { first: i, last: o, punches: o ? 2 : 1, hours: 0 }, 0);
+              return <tr key={k} className="border-t border-slate-100"><td className="px-2 py-1">{i}</td><td className="px-2 py-1">{o ?? <span className="text-amber-700">no OUT</span>}</td><td className={cx('px-2 py-1 text-right font-semibold', x.hours < full ? 'text-[#B10E1C]' : 'text-emerald-700')}>{x.hours.toFixed(2)}</td><td className="px-2 py-1 text-right text-violet-700">{x.ot ? x.ot.toFixed(2) : ''}</td><td className="px-2 py-1 text-slate-500">{x.notes.join(' · ') || 'full day'}</td></tr>;
+            })}</tbody>
+          </table>
+        </div>
       </div>
     </Modal>
   );

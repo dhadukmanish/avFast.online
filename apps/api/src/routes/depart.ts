@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { addDays, addMonths, payFor, round2, todayIST } from '@afb/shared';
+import { addDays, addMonths, applyRules, payFor, round2, ruleDayHours, todayIST, withRules, type AttRules } from '@afb/shared';
 import { attendanceSettings, sql } from '../db';
 import { parse } from '../lib/validate';
 import { requireAdmin, siteScope } from '../lib/auth';
@@ -15,9 +15,27 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
  * what was already paid for them, and a worker-wise payment that is booked as one payment to their agency.
  */
 export default async function departRoutes(app: FastifyInstance) {
-  const departAgencies = () => sql`select a.id, a.name, a.mobile, a.depart_pay from agencies a where a.is_active and a.is_depart order by a.name`;
+  const departAgencies = () => sql`select a.id, a.name, a.mobile, a.depart_pay, a.att_rules from agencies a where a.is_active and a.is_depart order by a.name`;
 
   app.get('/api/depart/agencies', async (req) => { requireAdmin(req); return departAgencies(); });
+
+  /** Attendance rules of one agency (client sets them; nothing is hard coded). */
+  app.put('/api/agencies/:id/att-rules', async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    requireAdmin(req);
+    const t = z.string().regex(/^\d{2}:\d{2}$/);
+    const n = (max: number) => z.coerce.number().min(0).max(max);
+    const b = parse(z.object({
+      enabled: z.boolean(), shift_start: t, shift_end: t, lunch_min: n(240),
+      late_grace_min: n(240), late_mode: z.enum(['fixed', 'actual']), late_cut_min: n(240),
+      early_grace_min: n(240), early_mode: z.enum(['fixed', 'actual']), early_cut_min: n(240),
+      half_day_before: t, half_day_min_hours: n(12), miss_allowed: n(31), miss_count: z.enum(['full', 'to_end']),
+      ot_enabled: z.boolean(), ot_start: t, ot_end: t, ot_rate: z.coerce.number().min(0).max(5), ot_min_min: n(240),
+    }), req.body);
+    const [a] = await sql`update agencies set att_rules = ${sql.json(b as any)} where id = ${req.params.id} returning name`;
+    if (!a) throw badRequest('Agency not found');
+    await logActivity(req.auth.id, 'agency.att_rules', `${a.name}: ${JSON.stringify(b)}`.slice(0, 480));
+    return { message: `Rules saved for ${a.name}` };
+  });
 
   /**
    * Every worker of the Depart agencies, month by month: earned (from attendance) − paid for that month = balance.
@@ -58,27 +76,52 @@ export default async function departRoutes(app: FastifyInstance) {
     // A payment line counts for the month its period starts in.
     const lines = wids.length ? await sql`select l.worker_id, l.amount::float as amount, to_char(p.period_from, 'YYYY-MM') as m, to_char(p.pay_date, 'YYYY-MM-DD') as pay_date
       from payment_lines l join payments p on p.id = l.payment_id where not p.is_deleted and l.worker_id in ${sql(wids)} and p.period_from between ${from} and ${to}` : [];
+    const ruleOf = new Map<string, AttRules>(agencies.filter((a) => a.att_rules?.enabled).map((a) => [a.id as string, withRules(a.att_rules)]));
     const rows = people.map((p) => {
       const r = rates.find((x) => x.agency_id === p.worker.agency_id);
+      const rule = ruleOf.get(p.worker.agency_id ?? '');
       const mine = lines.filter((l) => l.worker_id === p.worker.id);
+      const attx: Record<string, { h: number; ot: number; st: string; n: string[] }> = {};
       const ms = months.map((m) => {
         const days = p.days.filter((d) => d.date >= m.from && d.date <= m.to);
+        const paid = round2(mine.filter((l) => l.m === m.from.slice(0, 7)).reduce((s, l) => s + Number(l.amount), 0));
+        if (rule) {
+          // Agency rules: every day counted in hours (shift, grace, miss punch, OT); a day's pay = hours ÷ full-day hours × day rate.
+          const full = ruleDayHours(rule) || dayHours;
+          let miss = 0;
+          let hours = 0, ot = 0, present = 0, short = 0, missOk = 0, missAbsent = 0;
+          for (const d of days) {
+            const x = applyRules(rule, d, miss);
+            if (x.status === 'miss_ok' || x.status === 'miss_absent') miss++;
+            if (x.status === 'miss_ok') missOk++;
+            if (x.status === 'miss_absent') missAbsent++;
+            attx[d.date] = { h: x.hours, ot: x.ot, st: x.status, n: x.notes };
+            hours += x.hours; ot += x.ot;
+            if (x.hours > 0) { present++; if (x.hours < full) short += full - x.hours; }
+          }
+          const dayRate = r ? Number(r.rate) : p.worker.rate_type === 'day' ? Number(p.worker.rate) || 0 : (Number(p.worker.rate) || 0) * full;
+          const paidHours = hours + ot * (Number(rule.ot_rate) || 1);
+          const earned = round2((paidHours / full) * dayRate);
+          return { ...m, present, hours: round2(hours), days: round2(hours / full), ot: round2(ot), short: round2(short), miss_ok: missOk, miss_absent: missAbsent, earned, paid, balance: round2(earned - paid) };
+        }
         const present = days.filter((d) => d.punches > 0 || d.hours > 0).length;
         const hours = round2(days.reduce((s, d) => s + d.hours, 0));
         const dd = round2(hours / dayHours);
         const earned = r ? round2((r.basis === 'hours' ? dd : present) * Number(r.rate)) : payFor(days, p.worker.rate_type, Number(p.worker.rate) || 0).amount;
-        const paid = round2(mine.filter((l) => l.m === m.from.slice(0, 7)).reduce((s, l) => s + Number(l.amount), 0));
-        return { ...m, present, hours, days: dd, earned, paid, balance: round2(earned - paid) };
+        return { ...m, present, hours, days: dd, ot: 0, short: 0, miss_ok: 0, miss_absent: 0, earned, paid, balance: round2(earned - paid) };
       }).filter((m) => m.earned > 0 || m.paid > 0);
-      const sum = (k: 'present' | 'hours' | 'days' | 'earned' | 'paid' | 'balance') => round2(ms.reduce((s, m) => s + m[k], 0));
+      const sum = (k: 'present' | 'hours' | 'days' | 'earned' | 'paid' | 'balance' | 'ot' | 'short' | 'miss_ok' | 'miss_absent') => round2(ms.reduce((s, m) => s + m[k], 0));
       return {
         id: p.worker.id, code: p.worker.code, device_pin: p.worker.device_pin, name: p.worker.name, agency_id: p.worker.agency_id, agency_name: p.worker.agency_name,
         basis: r ? r.basis : p.worker.rate_type === 'day' ? 'headcount' : 'hour', rate: r ? Number(r.rate) : Number(p.worker.rate) || 0,
         present: sum('present'), hours: sum('hours'), days: sum('days'), earned: sum('earned'), paid: sum('paid'), balance: sum('balance'),
+        ot: sum('ot'), short: sum('short'), miss_ok: sum('miss_ok'), miss_absent: sum('miss_absent'), ruled: !!rule,
         due_months: ms.filter((m) => m.balance > 0).map((m) => m.label),
         last_paid: mine.reduce((x: string | null, l) => (!x || l.pay_date > x ? l.pay_date : x), null),
         months: ms,
-        att: Object.fromEntries(p.days.map((d) => [d.date, d.hours])),
+        att: rule ? Object.fromEntries(Object.entries(attx).map(([k, v]) => [k, round2(v.h + v.ot)])) : Object.fromEntries(p.days.map((d) => [d.date, d.hours])),
+        attx: rule ? attx : undefined,
+        raw: Object.fromEntries(p.days.filter((d) => d.first).map((d) => [d.date, `${d.first}${d.last ? `–${d.last}` : ' (no OUT)'}`])),
       };
     }).filter((w) => w.months.length);
     return { day_hours: dayHours, agencies, months, from, to, rows };
