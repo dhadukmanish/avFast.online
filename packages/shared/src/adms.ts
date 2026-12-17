@@ -68,3 +68,36 @@ export const admsCmd = {
   setUser: (pin: string, name: string, pri = 0) => `DATA UPDATE USERINFO PIN=${pin}\tName=${name.replace(/[\t\r\n]/g, ' ').slice(0, 24)}\tPri=${pri}`,
   deleteUser: (pin: string) => `DATA DELETE USERINFO PIN=${pin}`,
 };
+
+export const BIO_KINDS = ['FACE', 'BIODATA', 'USERPIC', 'BIOPHOTO', 'FP', 'FINGERTMP'] as const;
+export interface BioLine { kind: string; pin: string; idx: string; fields: Record<string, string>; data: string | null }
+
+/**
+ * Template / photo lines a machine posts: "FACE PIN=5\tFID=0\tSIZE=..\tVALID=1\tTMP=...",
+ * "BIODATA Pin=5\tNo=0\tIndex=0\tValid=1\tType=9\t...\tTmp=...", "USERPIC PIN=5\tFileName=5.jpg\tSize=..\tContent=...",
+ * "BIOPHOTO PIN=5\tFileName=..\tType=9\tSize=..\tContent=...". Field names differ in case between firmwares.
+ */
+export function parseBio(body: string): BioLine[] {
+  const out: BioLine[] = [];
+  for (const raw of body.split(/\r?\n/)) {
+    const line = raw.trim();
+    const sp = line.indexOf(' ');
+    if (sp < 2) continue;
+    const kind = line.slice(0, sp).toUpperCase();
+    if (!(BIO_KINDS as readonly string[]).includes(kind)) continue;
+    const kv: Record<string, string> = {};
+    for (const part of line.slice(sp + 1).split('\t')) {
+      const i = part.indexOf('=');
+      if (i > 0) kv[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+    }
+    const get = (...names: string[]) => { for (const n of names) for (const k of Object.keys(kv)) if (k.toLowerCase() === n.toLowerCase()) return kv[k]; return undefined; };
+    const pin = get('PIN', 'Pin');
+    if (!pin) continue;
+    const dataKey = Object.keys(kv).find((k) => ['tmp', 'content'].includes(k.toLowerCase()));
+    const data = dataKey ? kv[dataKey] : null;
+    if (dataKey) delete kv[dataKey];
+    const idx = [get('Type'), get('FID', 'No', 'FingerID'), get('Index')].filter((x) => x !== undefined).join('.') || '0';
+    out.push({ kind, pin, idx, fields: kv, data });
+  }
+  return out;
+}

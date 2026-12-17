@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { admsCmd, parseCmdResults } from '@afb/shared';
+import { admsCmd, parseBio, parseCmdResults } from '@afb/shared';
 import { sql } from '../db';
 import { adoptDevicePunches, ingestAttLog, ingestUsers, queueSetUser } from '../services/adms';
 import { parse } from '../lib/validate';
@@ -14,7 +14,9 @@ export async function deviceRoutes(app: FastifyInstance) {
     select d.*, s.name as site_name,
       (select count(*)::int from punches p where p.device_id = d.id) as punches,
       (select max(punch_at) from punches p where p.device_id = d.id) as last_punch_at,
-      (select count(*)::int from device_commands c where c.device_id = d.id and c.status in ('pending','sent')) as pending_commands
+      (select count(*)::int from device_commands c where c.device_id = d.id and c.status in ('pending','sent')) as pending_commands,
+      (select count(distinct b.pin)::int from device_biodata b where b.device_id = d.id and b.kind in ('FACE','BIODATA')) as faces,
+      (select count(distinct b.pin)::int from device_biodata b where b.device_id = d.id and b.kind in ('USERPIC','BIOPHOTO')) as photos
     from devices d left join sites s on s.id = d.site_id order by d.created_at`);
 
   const body = z.object({ serial_no: z.string().min(3).max(50).optional(), name: z.string().max(100).optional(), site_id: z.string().uuid().nullable().optional(), is_active: z.boolean().optional() });
@@ -55,12 +57,16 @@ export async function deviceRoutes(app: FastifyInstance) {
   /** Queue: pull old logs, read user list, or send all worker names of the site to the device. */
   app.post('/api/devices/:id/command', async (req: FastifyRequest<{ Params: { id: string } }>) => {
     requireAdmin(req);
-    const b = parse(z.object({ kind: z.enum(['pull_logs', 'pull_users']), from: z.string().optional(), to: z.string().optional() }), req.body);
+    const b = parse(z.object({ kind: z.enum(['pull_logs', 'pull_users', 'reload', 'pull_faces']), from: z.string().optional(), to: z.string().optional() }), req.body);
     const [d] = await sql`select * from devices where id = ${req.params.id}`;
     if (!d) throw notFound();
     const cmds: string[] = [];
     if (b.kind === 'pull_logs') cmds.push(admsCmd.queryAttLog(b.from ?? '2020-01-01', b.to ?? '2099-12-31'));
     if (b.kind === 'pull_users') cmds.push(admsCmd.queryUsers());
+    // Machine reads the server options again (needed once so it starts sending faces / photos).
+    if (b.kind === 'reload') cmds.push('CHECK');
+    // Ask the machine for the faces already on it (read only; an older firmware may answer "unknown command").
+    if (b.kind === 'pull_faces') cmds.push('DATA QUERY BIODATA Type=9', 'DATA QUERY BIOPHOTO');
     for (const c of cmds) await sql`insert into device_commands (device_id, command) values (${d.id}, ${c})`;
     return { message: `${cmds.length} command(s) queued. The device picks them up within a minute.` };
   });
@@ -99,7 +105,8 @@ export async function iclockRoutes(app: FastifyInstance) {
         'Delay=10',
         'TransTimes=00:00;14:05',
         'TransInterval=1',
-        'TransFlag=TransData AttLog\tOpLog\tEnrollUser',
+        // Also faces / fingers / user photos, so a face enrolled on one machine can be copied to the other.
+        'TransFlag=TransData AttLog\tOpLog\tEnrollUser\tChgUser\tEnrollFP\tChgFP\tFACE\tUserPic\tBioPhoto',
         'Realtime=1',
         'Encrypt=None',
       ].join('\n'),
@@ -112,6 +119,7 @@ export async function iclockRoutes(app: FastifyInstance) {
     const q = req.query as Record<string, string>;
     const body = typeof req.body === 'string' ? req.body : '';
     const table = (q.table ?? '').toUpperCase();
+    if (table !== 'ATTLOG') await keepBio(d.id, table, req.url, body);
     if (table === 'ATTLOG') {
       const [got, inserted] = await ingestAttLog(d, body, q.Stamp);
       req.log.info({ sn: d.serial_no, got, inserted }, 'ADMS attlog');
@@ -170,4 +178,18 @@ async function rememberUserChange(deviceId: string, command: string) {
   }
   const del = /^DATA DELETE USERINFO PIN=(\S+)/.exec(command);
   if (del) await sql`delete from device_users where device_id = ${deviceId} and pin = ${del[1]}`;
+}
+
+/** Save face / finger templates and user photos from any upload; log the first part of non-punch uploads (format check). */
+async function keepBio(deviceId: string, table: string, url: string, body: string) {
+  const bio = parseBio(body);
+  for (const b of bio) {
+    await sql`insert into device_biodata (device_id, pin, kind, idx, fields, data) values (${deviceId}, ${b.pin}, ${b.kind}, ${b.idx}, ${sql.json(b.fields)}, ${b.data})
+      on conflict (device_id, pin, kind, idx) do update set fields = excluded.fields, data = excluded.data, received_at = now()`;
+  }
+  const plainUsers = !bio.length && body.split(/\r?\n/).every((l) => !l.trim() || /^(USER|OPLOG) /.test(l.trim()));
+  if (!plainUsers) {
+    await sql`insert into device_uploads (device_id, table_name, query, bytes, sample) values (${deviceId}, ${table}, ${url.slice(0, 300)}, ${body.length}, ${body.replace(/(TMP|Tmp|Content)=([A-Za-z0-9+/=]{40})[A-Za-z0-9+/=]+/g, '$1=$2…').slice(0, 3000)})`;
+    await sql`delete from device_uploads where id < (select coalesce(max(id), 0) - 300 from device_uploads)`;
+  }
 }

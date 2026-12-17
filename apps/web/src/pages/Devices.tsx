@@ -48,6 +48,9 @@ export default function Devices() {
               <div className="mt-3 flex flex-wrap gap-2">
                 <button className="btn-secondary btn-sm" onClick={() => save.mutate({ method: 'post', url: `/api/devices/${d.id}/command`, body: { kind: 'pull_logs' } })}><Download className="h-3.5 w-3.5" /> Pull old logs</button>
                 <button className="btn-secondary btn-sm" onClick={() => save.mutate({ method: 'post', url: `/api/devices/${d.id}/command`, body: { kind: 'pull_users' } })}><Users className="h-3.5 w-3.5" /> Read user list</button>
+                <button className="btn-secondary btn-sm" title="Machine reads the server settings again, so it starts sending faces and photos" onClick={() => save.mutate({ method: 'post', url: `/api/devices/${d.id}/command`, body: { kind: 'reload' } })}>Refresh settings</button>
+                <button className="btn-secondary btn-sm" title="Ask the machine for the faces already enrolled on it" onClick={() => save.mutate({ method: 'post', url: `/api/devices/${d.id}/command`, body: { kind: 'pull_faces' } })}>Read faces</button>
+                <span className="self-center text-[11px] text-slate-500">Faces on server: <b>{d.faces ?? 0}</b> · photos: <b>{d.photos ?? 0}</b></span>
                 <button className="btn-ghost btn-sm" onClick={() => setUsers(d)}>Users on device</button>
               </div>
             </div>
