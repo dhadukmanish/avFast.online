@@ -41,6 +41,20 @@ export async function deviceRoutes(app: FastifyInstance) {
     select du.pin, du.name, du.pri, du.seen_at, w.id as worker_id, w.name as worker_name, w.code as worker_code
     from device_users du left join workers w on w.device_pin = du.pin and w.status = 'active' where du.device_id = ${req.params.id} order by length(du.pin), du.pin`);
 
+  /**
+   * Copy faces enrolled on another machine (same site, same model) to this machine, for people who are on this machine
+   * but have no face here yet. pins = only these IDs (test with one first). Admin IDs on this machine are skipped.
+   */
+  app.post('/api/devices/:id/copy-faces', async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    requireAdmin(req);
+    const b = parse(z.object({ pins: z.array(z.string().min(1).max(20)).max(2000).optional(), replace: z.boolean().optional() }), req.body);
+    const [to] = await sql`select * from devices where id = ${req.params.id}`;
+    if (!to) throw notFound();
+    const r = await copyFacesTo(to, b.pins ?? null, !!b.replace);
+    await logActivity(req.auth.id, 'device.copy_faces', `${to.serial_no}: ${r.people} people, ${r.templates} templates${b.pins ? ` (${b.pins.join(',')})` : ''}`);
+    return { ...r, message: r.people ? `${r.people} face(s) (${r.templates} templates) queued for ${to.serial_no}. It takes about ${Math.max(1, Math.ceil(r.templates / 180))} minute(s).` : `Nothing to copy: ${r.skipped.length ? r.skipped.slice(0, 5).join('; ') : 'everyone already has a face there, or no other machine sent faces yet'}` };
+  });
+
   /** Make a machine user admin (Super Admin) or a normal user. Keeps the name the machine has. */
   app.post('/api/devices/:id/users/:pin/role', async (req: FastifyRequest<{ Params: { id: string; pin: string } }>) => {
     requireAdmin(req);
@@ -66,7 +80,7 @@ export async function deviceRoutes(app: FastifyInstance) {
     // Machine reads the server options again (needed once so it starts sending faces / photos).
     if (b.kind === 'reload') cmds.push('CHECK');
     // Ask the machine for the faces already on it (read only; an older firmware may answer "unknown command").
-    if (b.kind === 'pull_faces') cmds.push('DATA QUERY BIODATA Type=9', 'DATA QUERY BIOPHOTO');
+    if (b.kind === 'pull_faces') cmds.push(admsCmd.queryFaces());
     for (const c of cmds) await sql`insert into device_commands (device_id, command) values (${d.id}, ${c})`;
     return { message: `${cmds.length} command(s) queued. The device picks them up within a minute.` };
   });
@@ -144,7 +158,7 @@ export async function iclockRoutes(app: FastifyInstance) {
     const q = req.query as Record<string, string>;
     if (q.INFO) await sql`update devices set info = ${q.INFO.slice(0, 500)} where id = ${d.id}`;
     const cmds = await sql`update device_commands set status = 'sent', sent_at = now() where id in (
-        select id from device_commands where device_id = ${d.id} and status = 'pending' order by id limit 10) returning id, command`;
+        select id from device_commands where device_id = ${d.id} and status = 'pending' order by id limit 30) returning id, command`;
     if (!cmds.length) return 'OK';
     return cmds.sort((a, b) => a.id - b.id).map((c) => `C:${c.id}:${c.command}`).join('\n') + '\n';
   };
@@ -154,7 +168,7 @@ export async function iclockRoutes(app: FastifyInstance) {
     if (!d) return 'OK';
     for (const r of parseCmdResults(typeof req.body === 'string' ? req.body : '')) {
       const [c] = await sql`update device_commands set status = ${r.ret >= 0 ? 'done' : 'failed'}, result = ${r.ret}, done_at = now() where id = ${r.id} and device_id = ${d.id} returning command`;
-      if (c && r.ret >= 0) await rememberUserChange(d.id, c.command);
+      if (c && r.ret >= 0) { await rememberUserChange(d.id, c.command); await rememberFace(d.id, c.command); }
     }
     return 'OK';
   };
@@ -192,4 +206,41 @@ async function keepBio(deviceId: string, table: string, url: string, body: strin
     await sql`insert into device_uploads (device_id, table_name, query, bytes, sample) values (${deviceId}, ${table}, ${url.slice(0, 300)}, ${body.length}, ${body.replace(/(TMP|Tmp|Content)=([A-Za-z0-9+/=]{40})[A-Za-z0-9+/=]+/g, '$1=$2…').slice(0, 3000)})`;
     await sql`delete from device_uploads where id < (select coalesce(max(id), 0) - 300 from device_uploads)`;
   }
+}
+
+/** The machine accepted "DATA UPDATE FACE": keep our copy of its faces in step. */
+async function rememberFace(deviceId: string, command: string) {
+  const m = /^DATA UPDATE FACE PIN=([^\t]+)\tFID=([^\t]+)\tSIZE=([^\t]*)\tVALID=([^\t]*)\tTMP=(.*)$/.exec(command);
+  if (!m) return;
+  await sql`insert into device_biodata (device_id, pin, kind, idx, fields, data) values (${deviceId}, ${m[1]}, 'FACE', ${m[2]}, ${sql.json({ PIN: m[1], FID: m[2], SIZE: m[3], VALID: m[4] })}, ${m[5]})
+    on conflict (device_id, pin, kind, idx) do update set fields = excluded.fields, data = excluded.data, received_at = now()`;
+}
+
+/** Queue the FACE templates other machines of the site sent, for people on `to` that have none there. */
+export async function copyFacesTo(to: { id: string; site_id: string | null; serial_no: string }, pins: string[] | null, replace = false) {
+  const src = await sql`select distinct on (b.pin, b.idx) b.pin, b.idx, b.fields, b.data from device_biodata b join devices d on d.id = b.device_id
+    where b.kind = 'FACE' and b.device_id <> ${to.id} and d.is_active and d.site_id is not distinct from ${to.site_id} and b.data is not null
+      ${pins ? sql`and b.pin in ${sql(pins)}` : sql``}
+    order by b.pin, b.idx, b.received_at desc`;
+  const onTo = await sql`select pin, pri from device_users where device_id = ${to.id}`;
+  const has = new Set((await sql`select distinct pin from device_biodata where device_id = ${to.id} and kind = 'FACE'`).map((x) => x.pin as string));
+  const pending = new Set((await sql`select substring(command from 'PIN=([^\t]+)') as pin from device_commands where device_id = ${to.id} and status in ('pending','sent') and command like 'DATA UPDATE FACE%'`).map((x) => x.pin as string));
+  const skipped: string[] = [];
+  const byPin = new Map<string, typeof src>();
+  for (const t of src) { const l = byPin.get(t.pin) ?? []; l.push(t); byPin.set(t.pin, l); }
+  let people = 0, templates = 0;
+  for (const [pin, list] of byPin) {
+    const u = onTo.find((x) => x.pin === pin);
+    if (!u) { skipped.push(`ID ${pin} is not on ${to.serial_no}`); continue; }
+    if (Number(u.pri) > 0) { skipped.push(`ID ${pin} is an admin there`); continue; }
+    if (pending.has(pin)) { skipped.push(`ID ${pin} already queued`); continue; }
+    if (has.has(pin) && !replace) continue;
+    for (const t of list) {
+      const f = t.fields as Record<string, string>;
+      await sql`insert into device_commands (device_id, command) values (${to.id}, ${admsCmd.setFace(pin, t.idx, f.SIZE ?? String((t.data as string).length), f.VALID ?? '1', t.data as string)})`;
+      templates++;
+    }
+    people++;
+  }
+  return { people, templates, skipped };
 }

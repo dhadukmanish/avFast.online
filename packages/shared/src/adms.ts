@@ -67,6 +67,9 @@ export const admsCmd = {
   /** pri must be the user's current privilege on that machine (0 = normal). Sending 0 for an admin removes the admin. */
   setUser: (pin: string, name: string, pri = 0) => `DATA UPDATE USERINFO PIN=${pin}\tName=${name.replace(/[\t\r\n]/g, ' ').slice(0, 24)}\tPri=${pri}`,
   deleteUser: (pin: string) => `DATA DELETE USERINFO PIN=${pin}`,
+  /** One face template, exactly as another machine of the same model sent it. */
+  setFace: (pin: string, fid: string, size: string, valid: string, tmp: string) => `DATA UPDATE FACE PIN=${pin}\tFID=${fid}\tSIZE=${size}\tVALID=${valid}\tTMP=${tmp}`,
+  queryFaces: () => 'DATA QUERY FACE',
 };
 
 export const BIO_KINDS = ['FACE', 'BIODATA', 'USERPIC', 'BIOPHOTO', 'FP', 'FINGERTMP'] as const;

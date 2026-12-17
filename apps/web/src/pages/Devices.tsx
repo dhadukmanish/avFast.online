@@ -3,12 +3,13 @@ import { useQuery } from '@tanstack/react-query';
 import { Cpu, Download, Users } from 'lucide-react';
 import { api, useSave } from '@/lib/api';
 import { useMainSite, useSites } from '@/lib/hooks';
-import { Badge, Empty, Field, Loading, Modal, PageHeader } from '@/components/ui';
+import { Badge, Empty, Field, Loading, Modal, PageHeader, Spinner } from '@/components/ui';
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'never');
 const online = (iso: string | null) => !!iso && Date.now() - Date.parse(iso) < 3 * 60 * 1000;
 
 export default function Devices() {
+  const [copy, setCopy] = useState<any>(null);
   const { data, isLoading } = useQuery({ queryKey: ['devices'], queryFn: () => api.get<any[]>('/api/devices'), refetchInterval: 30_000 });
   const sites = useSites(true).data ?? [];
   const main = useMainSite();
@@ -50,7 +51,8 @@ export default function Devices() {
                 <button className="btn-secondary btn-sm" onClick={() => save.mutate({ method: 'post', url: `/api/devices/${d.id}/command`, body: { kind: 'pull_users' } })}><Users className="h-3.5 w-3.5" /> Read user list</button>
                 <button className="btn-secondary btn-sm" title="Machine reads the server settings again, so it starts sending faces and photos" onClick={() => save.mutate({ method: 'post', url: `/api/devices/${d.id}/command`, body: { kind: 'reload' } })}>Refresh settings</button>
                 <button className="btn-secondary btn-sm" title="Ask the machine for the faces already enrolled on it" onClick={() => save.mutate({ method: 'post', url: `/api/devices/${d.id}/command`, body: { kind: 'pull_faces' } })}>Read faces</button>
-                <span className="self-center text-[11px] text-slate-500">Faces on server: <b>{d.faces ?? 0}</b> · photos: <b>{d.photos ?? 0}</b></span>
+                <button className="btn-secondary btn-sm" title="Copy faces enrolled on the other machine to this one" onClick={() => setCopy(d)}>Copy faces here</button>
+                <span className="self-center text-[11px] text-slate-500">Faces on server: <b>{d.faces ?? 0}</b></span>
                 <button className="btn-ghost btn-sm" onClick={() => setUsers(d)}>Users on device</button>
               </div>
             </div>
@@ -61,6 +63,7 @@ export default function Devices() {
       <Modal open={add} onClose={() => setAdd(false)} title="Add device" footer={<button className="btn-primary" disabled={sn.length < 3} onClick={() => save.mutate({ method: 'post', url: '/api/devices', body: { serial_no: sn, name: sn } }, { onSuccess: () => setAdd(false) })}>Add</button>}>
         <Field label="Serial number (Menu → System Info → Device Info)"><input className="input" value={sn} onChange={(e) => setSn(e.target.value.toUpperCase())} placeholder="EUF7253200596" /></Field>
       </Modal>
+    {copy && <CopyFaces device={copy} onClose={() => setCopy(null)} />}
     </div>
   );
 }
@@ -93,6 +96,27 @@ function DeviceUsers({ device, onClose }: { device: any; onClose: () => void }) 
           </table>
         </>
       )}
+    </Modal>
+  );
+}
+
+/** Copy faces from the other machine: first test one ID, then all who have no face here. */
+function CopyFaces({ device, onClose }: { device: any; onClose: () => void }) {
+  const [mode, setMode] = useState<'test' | 'all'>('test');
+  const [pins, setPins] = useState('');
+  const save = useSave({ invalidate: ['devices'], onSuccess: (r: any) => { alert(r.message + (r.skipped?.length ? `\n\nSkipped: ${r.skipped.slice(0, 8).join('; ')}` : '')); onClose(); } });
+  const list = pins.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+  return (
+    <Modal open onClose={onClose} title={`Copy faces to ${device.serial_no}`} footer={<>
+      <button className="btn-secondary" onClick={onClose}>Cancel</button>
+      <button className="btn-primary" disabled={save.isPending || (mode === 'test' && !list.length)} onClick={() => save.mutate({ method: 'post', url: `/api/devices/${device.id}/copy-faces`, body: mode === 'test' ? { pins: list, replace: true } : {} })}>{save.isPending && <Spinner />} Copy</button>
+    </>}>
+      <div className="space-y-3 text-sm">
+        <p className="text-slate-600">Faces enrolled on the other machine are sent to this one. Both machines must be the same model. Admin IDs are never touched.</p>
+        <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">First press <b>Read faces</b> on <b>both</b> machines and wait 2 minutes, so the server knows who already has a face here.</p>
+        <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={mode === 'test'} onChange={() => setMode('test')} /><span><b>Test with ID(s)</b><input className="input mt-1" placeholder="e.g. 212 or 212, 219" value={pins} onChange={(e) => setPins(e.target.value)} onFocus={() => setMode('test')} /><span className="text-xs text-slate-500">That person should then punch on this machine without enrolling again.</span></span></label>
+        <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={mode === 'all'} onChange={() => setMode('all')} /><span><b>Everyone who has no face here yet</b><span className="block text-xs text-slate-500">Takes a few minutes; the machine works normally meanwhile.</span></span></label>
+      </div>
     </Modal>
   );
 }
