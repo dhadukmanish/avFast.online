@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Check, MousePointerClick, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { Check, Maximize2, Minimize2, MousePointerClick, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { dateRange, fmtDate, fmtHours, money, todayIST } from '@afb/shared';
 import { api, qs, useSave } from '@/lib/api';
 import { fileUrl, useAgencies, useCan, useIsAdmin, useSiteId, useWorkers } from '@/lib/hooks';
@@ -130,7 +130,22 @@ function Register({ initialView = 'summary' }: { initialView?: 'summary' | 'grid
   const [view, setView] = useState<'summary' | 'grid'>(initialView);
   const isAdmin = useIsAdmin();
   const { data, isLoading } = useQuery({ queryKey: ['register', r.range, siteId, agency], queryFn: () => api.get<any[]>(`/api/attendance/register${qs({ ...r.range, site_id: siteId, agency_id: agency })}`) });
-  const rows = (data ?? []).filter((x) => x.days.length);
+  // Worker filter: name / Device ID / code, plus what kind of days to show.
+  const [q, setQ] = useState('');
+  const [show, setShow] = useState<'all' | 'missing' | 'fixed'>('all');
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.fixed.z-50') && setFull(false);
+    document.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
+  }, [full]);
+  const terms = q.toLowerCase().split(',').map((t) => t.trim()).filter(Boolean);
+  const rows = (data ?? []).filter((x) => x.days.length
+    && (!terms.length || terms.some((t) => [x.worker.name, x.worker.code, (x.worker as any).device_pin].some((v) => String(v ?? '').toLowerCase() === t || (t.length > 1 && String(v ?? '').toLowerCase().includes(t)))))
+    && (show === 'all' || x.days.some((d: any) => (show === 'missing' ? d.missingOut : d.overridden))));
   const days = useMemo(() => dateRange(r.range.from, r.range.to), [r.range]);
   const long = days.length > 62;
   // Long ranges (year) are shown month-wise.
@@ -171,6 +186,8 @@ function Register({ initialView = 'summary' }: { initialView?: 'summary' | 'grid
       <div className="flex flex-wrap items-center gap-2">
         <RangePicker r={r} />
         <AgencySelect value={agency} onChange={setAgency} />
+        <SearchBox value={q} onChange={setQ} placeholder="Worker name / ID (comma for many)" className="min-w-[200px] flex-1" />
+        <select className="input !w-auto" value={show} onChange={(e) => setShow(e.target.value as any)} title="Which workers"><option value="all">All workers</option><option value="missing">With OUT missing</option><option value="fixed">With corrections</option></select>
         <select className="input !w-auto" value={view} onChange={(e) => setView(e.target.value as 'summary' | 'grid')}><option value="summary">Summary</option><option value="grid">{long ? 'Month grid' : 'Timesheet (IN / OUT)'}</option></select>
         {can('write') && view === 'grid' && !long && <button className={edit ? 'btn-primary' : 'btn-secondary'} onClick={() => { setEdit(!edit); setSel(new Set()); setAnchor(null); }}><MousePointerClick className="h-4 w-4" /> {edit ? 'Done editing' : 'Bulk edit'}</button>}
         <button className="btn-secondary" onClick={exportCsv}>Export Excel (CSV)</button>
@@ -182,15 +199,26 @@ function Register({ initialView = 'summary' }: { initialView?: 'summary' | 'grid
         {isAdmin && <div className="card p-3"><div className="text-xs text-slate-500">Amount</div><div className="text-lg font-bold">{money(totals.amount)}</div></div>}
       </div>
       {isLoading ? <Loading /> : !rows.length ? <div className="card"><Empty title="No attendance in this period" /></div> : view === 'grid' && !long ? (
-        <>
+        <div className={full ? 'fixed inset-0 z-40 flex flex-col gap-2 bg-white p-2 sm:p-3' : 'space-y-2'}>
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            {full && <>
+              <span className="text-sm font-semibold">Timesheet · {fmtDate(r.range.from)} – {fmtDate(r.range.to)}</span>
+              <AgencySelect value={agency} onChange={setAgency} />
+              <SearchBox value={q} onChange={setQ} placeholder="Worker name / ID" className="min-w-[180px] flex-1" />
+              <select className="input !w-auto" value={show} onChange={(e) => setShow(e.target.value as any)}><option value="all">All workers</option><option value="missing">With OUT missing</option><option value="fixed">With corrections</option></select>
+              {can('write') && <button className={edit ? 'btn-primary' : 'btn-secondary'} onClick={() => { setEdit(!edit); setSel(new Set()); setAnchor(null); }}><MousePointerClick className="h-4 w-4" /> {edit ? 'Done editing' : 'Bulk edit'}</button>}
+            </>}
+            <span className={cx('text-xs text-slate-500', !full && 'mr-auto')}>{rows.length} worker(s)</span>
+            <button className={cx('btn-secondary btn-sm', full && 'ml-auto')} onClick={() => setFull(!full)} title={full ? 'Exit full screen (Esc)' : 'Show the grid on the whole screen'}>{full ? <><Minimize2 className="h-4 w-4" /> Exit full screen</> : <><Maximize2 className="h-4 w-4" /> Full screen</>}</button>
+          </div>
           {edit && <div className="rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-900">Click cells to pick them · <b>Shift + click</b> picks a block · click a <b>name</b> for the whole row · click a <b>date</b> for the whole column. Then choose what to set below. Machine punches are never changed — corrections can be removed any time (<b>Back to machine</b>).</div>}
-          <Timesheet rows={rows} from={r.range.from} to={r.range.to}
+          <Timesheet rows={rows} from={r.range.from} to={r.range.to} scrollClass={full ? cx('min-h-0 flex-1', edit && sel.size > 0 && 'mb-16') : undefined}
             onCell={can('write') ? (w, d) => setFix({ worker: w, date: d }) : undefined}
             sel={edit ? sel : undefined} onPick={pick}
             onPickRow={(wid) => toggle(days.map((d) => `${wid}|${d}`))} onPickCol={(d) => toggle(rows.map((x) => `${x.worker.id}|${d}`))} />
-          {edit && sel.size > 0 && <BulkBar sel={sel} onDone={() => setSel(new Set())} />}
+          {edit && sel.size > 0 && <BulkBar sel={sel} full={full} onDone={() => setSel(new Set())} />}
           <FixDay open={!!fix} onClose={() => setFix(null)} worker={fix?.worker ?? null} date={fix?.date ?? ''} />
-        </>
+        </div>
       ) : (
         <div className="card overflow-x-auto">
           <table className="w-full text-sm">
@@ -287,7 +315,7 @@ function Unlinked() {
 }
 
 /** Floating bar for bulk edit: full day / half day / custom hours / absent / back to machine, with a note. */
-function BulkBar({ sel, onDone }: { sel: Set<string>; onDone: () => void }) {
+function BulkBar({ sel, onDone, full }: { sel: Set<string>; onDone: () => void; full?: boolean }) {
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: () => api.get<any>('/api/settings') });
   const dayHours = Number(settings?.attendance?.dayHours) > 0 ? Number(settings.attendance.dayHours) : 10;
   const [hours, setHours] = useState('');
@@ -309,7 +337,7 @@ function BulkBar({ sel, onDone }: { sel: Set<string>; onDone: () => void }) {
     return Math.round((x / 60) * 100) / 100;
   })();
   return (
-    <div className="fixed inset-x-0 bottom-16 z-30 flex justify-center px-3 lg:bottom-4 lg:pl-60 print:hidden">
+    <div className={cx('fixed inset-x-0 z-[45] flex justify-center px-3 print:hidden', full ? 'bottom-3' : 'bottom-16 lg:bottom-4 lg:pl-60')}>
       <div className="flex w-full max-w-5xl flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-3 py-2 text-sm text-white shadow-2xl">
         <span className="font-semibold">{items.length} day(s) · {workers} worker(s)</span>
         <button className="rounded-full bg-emerald-500 px-3 py-1 text-xs font-semibold hover:bg-emerald-400" disabled={save.isPending} onClick={() => run(dayHours, `Set full day (${dayHours} h)`)}><Check className="mr-1 inline h-3.5 w-3.5" />Full day {dayHours}h</button>

@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Cpu, Download, Users } from 'lucide-react';
+import { Camera, Cpu, Download, Users } from 'lucide-react';
 import { api, useSave } from '@/lib/api';
-import { useMainSite, useSites } from '@/lib/hooks';
+import { fileUrl, useMainSite, useSites } from '@/lib/hooks';
 import { Badge, Empty, Field, Loading, Modal, PageHeader, Spinner } from '@/components/ui';
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'never');
@@ -10,6 +10,7 @@ const online = (iso: string | null) => !!iso && Date.now() - Date.parse(iso) < 3
 
 export default function Devices() {
   const [copy, setCopy] = useState<any>(null);
+  const [photos, setPhotos] = useState(false);
   const { data, isLoading } = useQuery({ queryKey: ['devices'], queryFn: () => api.get<any[]>('/api/devices'), refetchInterval: 30_000 });
   const sites = useSites(true).data ?? [];
   const main = useMainSite();
@@ -19,7 +20,7 @@ export default function Devices() {
   const [sn, setSn] = useState('');
   return (
     <div className="space-y-4">
-      <PageHeader title="Attendance devices" subtitle="eSSL face machines push punches to this server (ADMS)" actions={<button className="btn-secondary" onClick={() => setAdd(true)}>Add by serial no.</button>} />
+      <PageHeader title="Attendance devices" subtitle="eSSL face machines push punches to this server (ADMS)" actions={<><button className="btn-secondary" onClick={() => setPhotos(true)}><Camera className="h-4 w-4" /> Punch photos</button><button className="btn-secondary" onClick={() => setAdd(true)}>Add by serial no.</button></>} />
       <div className="card p-4 text-sm leading-relaxed">
         <div className="mb-1 font-semibold">Device setup (one time, on each machine)</div>
         <ol className="list-decimal space-y-0.5 pl-5 text-slate-700">
@@ -52,7 +53,8 @@ export default function Devices() {
                 <button className="btn-secondary btn-sm" title="Machine reads the server settings again, so it starts sending faces and photos" onClick={() => save.mutate({ method: 'post', url: `/api/devices/${d.id}/command`, body: { kind: 'reload' } })}>Refresh settings</button>
                 <button className="btn-secondary btn-sm" title="Ask the machine for the faces already enrolled on it" onClick={() => save.mutate({ method: 'post', url: `/api/devices/${d.id}/command`, body: { kind: 'pull_faces' } })}>Read faces</button>
                 <button className="btn-secondary btn-sm" title="Copy faces enrolled on the other machine to this one" onClick={() => setCopy(d)}>Copy faces here</button>
-                <span className="self-center text-[11px] text-slate-500">Faces on server: <b>{d.faces ?? 0}</b></span>
+                <button className="btn-secondary btn-sm" title="Ask the machine for today's punch photos" onClick={() => { const t = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10); save.mutate({ method: 'post', url: `/api/devices/${d.id}/command`, body: { kind: 'pull_photos', from: t, to: t } }); }}><Camera className="h-3.5 w-3.5" /> Read today's photos</button>
+                <span className="self-center text-[11px] text-slate-500">Faces on server: <b>{d.faces ?? 0}</b> · Punch photos: <b>{d.punch_photos ?? 0}</b>{d.last_photo_at ? ` (last ${when(d.last_photo_at)})` : ''}</span>
                 <button className="btn-ghost btn-sm" onClick={() => setUsers(d)}>Users on device</button>
               </div>
             </div>
@@ -64,6 +66,7 @@ export default function Devices() {
         <Field label="Serial number (Menu → System Info → Device Info)"><input className="input" value={sn} onChange={(e) => setSn(e.target.value.toUpperCase())} placeholder="EUF7253200596" /></Field>
       </Modal>
     {copy && <CopyFaces device={copy} onClose={() => setCopy(null)} />}
+    {photos && <PunchPhotos devices={data ?? []} onClose={() => setPhotos(false)} />}
     </div>
   );
 }
@@ -117,6 +120,47 @@ function CopyFaces({ device, onClose }: { device: any; onClose: () => void }) {
         <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={mode === 'test'} onChange={() => setMode('test')} /><span><b>Test with ID(s)</b><input className="input mt-1" placeholder="e.g. 212 or 212, 219" value={pins} onChange={(e) => setPins(e.target.value)} onFocus={() => setMode('test')} /><span className="text-xs text-slate-500">That person should then punch on this machine without enrolling again.</span></span></label>
         <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={mode === 'all'} onChange={() => setMode('all')} /><span><b>Everyone who has no face here yet</b><span className="block text-xs text-slate-500">Takes a few minutes; the machine works normally meanwhile.</span></span></label>
       </div>
+    </Modal>
+  );
+}
+
+/** Photos the machines took at each punch: one day, filter by ID / machine, click to enlarge. */
+function PunchPhotos({ devices, onClose }: { devices: any[]; onClose: () => void }) {
+  const [date, setDate] = useState(() => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10));
+  const [pin, setPin] = useState('');
+  const [dev, setDev] = useState('');
+  const [big, setBig] = useState<any>(null);
+  const qs = new URLSearchParams({ date, ...(pin.trim() ? { pin: pin.trim() } : {}), ...(dev ? { device_id: dev } : {}) }).toString();
+  const { data, isLoading } = useQuery({ queryKey: ['punch-photos', qs], queryFn: () => api.get<any[]>(`/api/punch-photos?${qs}`), refetchInterval: 60_000 });
+  const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) : '—');
+  return (
+    <Modal open onClose={onClose} title="Punch photos" size="full">
+      <div className="mb-3 flex flex-wrap items-end gap-2">
+        <Field label="Date"><input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label="Device ID"><input className="input w-28" placeholder="all" value={pin} onChange={(e) => setPin(e.target.value)} /></Field>
+        <Field label="Machine"><select className="input" value={dev} onChange={(e) => setDev(e.target.value)}><option value="">Both</option>{devices.map((d) => <option key={d.id} value={d.id}>{d.name || d.serial_no}</option>)}</select></Field>
+        <span className="ml-auto self-center text-sm text-slate-500">{data?.length ?? 0} photo(s)</span>
+      </div>
+      {isLoading ? <Loading /> : !data?.length ? <Empty icon={<Camera className="h-10 w-10" />} title="No photos for this day" text="Turn on photo saving on the machine (see below), then punch once." /> : (
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-8">
+          {data.map((p) => (
+            <button key={p.id} className="overflow-hidden rounded-lg border bg-white text-left hover:ring-2 hover:ring-brand-400" onClick={() => setBig(p)}>
+              <img src={fileUrl(p.file_key)} loading="lazy" className="aspect-[3/4] w-full bg-slate-100 object-cover" alt="" />
+              <div className="px-1.5 py-1 text-[11px] leading-tight">
+                <div className="truncate font-semibold">{p.pin ? `${p.pin} · ${p.worker_name ?? 'not in workers'}` : <span className="text-red-600">Not recognised</span>}</div>
+                <div className="truncate text-slate-500">{time(p.taken_at)} · {p.device_name || p.serial_no?.slice(-3)}</div>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="mt-3 rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Photos come only when the machine saves them: on the machine, Menu → System → Attendance → <b>Camera Mode</b> → “Take photo and save”. Then press <b>Refresh settings</b> once for that machine.</p>
+      {big && (
+        <Modal open onClose={() => setBig(null)} title={`${big.pin ?? 'Not recognised'} ${big.worker_name ?? ''} · ${time(big.taken_at)}`}>
+          <img src={fileUrl(big.file_key)} className="mx-auto max-h-[70vh] rounded-lg" alt="" />
+          <div className="mt-2 text-center text-xs text-slate-500">{big.agency_name ?? ''} · {big.device_name || big.serial_no}</div>
+        </Modal>
+      )}
     </Modal>
   );
 }

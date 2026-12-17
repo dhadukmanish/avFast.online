@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { admsCmd, parseBio, parseCmdResults } from '@afb/shared';
 import { sql } from '../db';
-import { adoptDevicePunches, ingestAttLog, ingestUsers, queueSetUser } from '../services/adms';
+import { adoptDevicePunches, ingestAttLog, ingestUsers, queueSetUser, savePunchPhoto } from '../services/adms';
 import { parse } from '../lib/validate';
 import { requireAdmin } from '../lib/auth';
 import { logActivity } from '../lib/util';
@@ -16,8 +16,22 @@ export async function deviceRoutes(app: FastifyInstance) {
       (select max(punch_at) from punches p where p.device_id = d.id) as last_punch_at,
       (select count(*)::int from device_commands c where c.device_id = d.id and c.status in ('pending','sent')) as pending_commands,
       (select count(distinct b.pin)::int from device_biodata b where b.device_id = d.id and b.kind in ('FACE','BIODATA')) as faces,
-      (select count(distinct b.pin)::int from device_biodata b where b.device_id = d.id and b.kind in ('USERPIC','BIOPHOTO')) as photos
+      (select count(distinct b.pin)::int from device_biodata b where b.device_id = d.id and b.kind in ('USERPIC','BIOPHOTO')) as photos,
+      (select count(*)::int from punch_photos x where x.device_id = d.id) as punch_photos,
+      (select max(taken_at) from punch_photos x where x.device_id = d.id) as last_photo_at
     from devices d left join sites s on s.id = d.site_id order by d.created_at`);
+
+  /** Punch photos of one day (IST), newest first, with the worker the ID belongs to. */
+  app.get('/api/punch-photos', async (req) => {
+    const q = parse(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), pin: z.string().max(20).optional(), device_id: z.string().uuid().optional() }), req.query);
+    return sql`select x.id, x.pin, x.taken_at, x.file_key, x.bytes, d.serial_no, d.name as device_name, w.name as worker_name, a.name as agency_name
+      from punch_photos x join devices d on d.id = x.device_id
+      left join workers w on w.device_pin = x.pin and w.status = 'active'
+      left join agencies a on a.id = w.agency_id
+      where (coalesce(x.taken_at, x.received_at) at time zone 'Asia/Kolkata')::date = ${q.date}
+        ${q.pin ? sql`and x.pin = ${q.pin}` : sql``} ${q.device_id ? sql`and x.device_id = ${q.device_id}` : sql``}
+      order by coalesce(x.taken_at, x.received_at) desc limit 500`;
+  });
 
   const body = z.object({ serial_no: z.string().min(3).max(50).optional(), name: z.string().max(100).optional(), site_id: z.string().uuid().nullable().optional(), is_active: z.boolean().optional() });
   app.post('/api/devices', async (req) => {
@@ -71,7 +85,7 @@ export async function deviceRoutes(app: FastifyInstance) {
   /** Queue: pull old logs, read user list, or send all worker names of the site to the device. */
   app.post('/api/devices/:id/command', async (req: FastifyRequest<{ Params: { id: string } }>) => {
     requireAdmin(req);
-    const b = parse(z.object({ kind: z.enum(['pull_logs', 'pull_users', 'reload', 'pull_faces']), from: z.string().optional(), to: z.string().optional() }), req.body);
+    const b = parse(z.object({ kind: z.enum(['pull_logs', 'pull_users', 'reload', 'pull_faces', 'pull_photos']), from: z.string().optional(), to: z.string().optional() }), req.body);
     const [d] = await sql`select * from devices where id = ${req.params.id}`;
     if (!d) throw notFound();
     const cmds: string[] = [];
@@ -81,6 +95,7 @@ export async function deviceRoutes(app: FastifyInstance) {
     if (b.kind === 'reload') cmds.push('CHECK');
     // Ask the machine for the faces already on it (read only; an older firmware may answer "unknown command").
     if (b.kind === 'pull_faces') cmds.push(admsCmd.queryFaces());
+    if (b.kind === 'pull_photos') cmds.push(`DATA QUERY ATTPHOTO StartTime=${b.from ?? '2020-01-01'} 00:00:00\tEndTime=${b.to ?? '2099-12-31'} 23:59:59`);
     for (const c of cmds) await sql`insert into device_commands (device_id, command) values (${d.id}, ${c})`;
     return { message: `${cmds.length} command(s) queued. The device picks them up within a minute.` };
   });
@@ -94,7 +109,9 @@ export async function deviceRoutes(app: FastifyInstance) {
 export async function iclockRoutes(app: FastifyInstance) {
   // Devices send text bodies with odd content types.
   app.removeAllContentTypeParsers();
-  app.addContentTypeParser('*', { parseAs: 'string', bodyLimit: 20 * 1024 * 1024 }, (_req, body, done) => done(null, body));
+  // Kept as bytes: punch photos are binary JPEG; everything else is read as text.
+  app.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: 20 * 1024 * 1024 }, (_req, body, done) => done(null, body));
+  const text = (req: FastifyRequest) => (Buffer.isBuffer(req.body) ? req.body.toString('utf8') : typeof req.body === 'string' ? req.body : '');
 
   const device = async (req: FastifyRequest) => {
     const sn = String((req.query as Record<string, string>).SN ?? '').trim().toUpperCase();
@@ -114,25 +131,30 @@ export async function iclockRoutes(app: FastifyInstance) {
         `GET OPTION FROM: ${d.serial_no}`,
         `ATTLOGStamp=${d.att_stamp ?? 'None'}`,
         `OPERLOGStamp=${d.op_stamp ?? '9999'}`,
-        'ATTPHOTOStamp=None',
+        `ATTPHOTOStamp=${d.photo_stamp ?? 'None'}`,
         'ErrorDelay=30',
         'Delay=10',
         'TransTimes=00:00;14:05',
         'TransInterval=1',
         // Also faces / fingers / user photos, so a face enrolled on one machine can be copied to the other.
-        'TransFlag=TransData AttLog\tOpLog\tEnrollUser\tChgUser\tEnrollFP\tChgFP\tFACE\tUserPic\tBioPhoto',
+        'TransFlag=TransData AttLog\tOpLog\tEnrollUser\tChgUser\tEnrollFP\tChgFP\tFACE\tUserPic\tBioPhoto\tAttPhoto',
         'Realtime=1',
         'Encrypt=None',
       ].join('\n'),
     );
   };
 
-  const upload = async (req: FastifyRequest) => {
+  const upload = async (req: FastifyRequest, photo = false) => {
     const d = await device(req);
     if (!d) return 'ERROR';
     const q = req.query as Record<string, string>;
-    const body = typeof req.body === 'string' ? req.body : '';
     const table = (q.table ?? '').toUpperCase();
+    if (table === 'ATTPHOTO' || photo) {
+      const ok = await savePunchPhoto(d, Buffer.isBuffer(req.body) ? req.body : Buffer.from(text(req), 'latin1'), q.Stamp);
+      req.log.info({ sn: d.serial_no, ok, bytes: Buffer.isBuffer(req.body) ? req.body.length : 0 }, 'ADMS attphoto');
+      return 'OK';
+    }
+    const body = text(req);
     if (table !== 'ATTLOG') await keepBio(d.id, table, req.url, body);
     if (table === 'ATTLOG') {
       const [got, inserted] = await ingestAttLog(d, body, q.Stamp);
@@ -166,7 +188,7 @@ export async function iclockRoutes(app: FastifyInstance) {
   const cmdResult = async (req: FastifyRequest) => {
     const d = await device(req);
     if (!d) return 'OK';
-    for (const r of parseCmdResults(typeof req.body === 'string' ? req.body : '')) {
+    for (const r of parseCmdResults(text(req))) {
       const [c] = await sql`update device_commands set status = ${r.ret >= 0 ? 'done' : 'failed'}, result = ${r.ret}, done_at = now() where id = ${r.id} and device_id = ${d.id} returning command`;
       if (c && r.ret >= 0) { await rememberUserChange(d.id, c.command); await rememberFace(d.id, c.command); }
     }
@@ -177,6 +199,7 @@ export async function iclockRoutes(app: FastifyInstance) {
     app.get(`/iclock/cdata${ext}`, async (req, reply) => reply.type('text/plain').send(await handshake(req)));
     app.post(`/iclock/cdata${ext}`, async (req, reply) => reply.type('text/plain').send(await upload(req)));
     app.get(`/iclock/getrequest${ext}`, async (req, reply) => reply.type('text/plain').send(await getRequest(req)));
+    app.post(`/iclock/fdata${ext}`, async (req, reply) => reply.type('text/plain').send(await upload(req, true)));
     app.post(`/iclock/devicecmd${ext}`, async (req, reply) => reply.type('text/plain').send(await cmdResult(req)));
   }
   app.get('/iclock/ping', async (req, reply) => reply.type('text/plain').send('OK'));

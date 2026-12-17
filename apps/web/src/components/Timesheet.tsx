@@ -19,7 +19,9 @@ export function Avatar({ name, file, size = 32 }: { name: string; file?: string 
  * Timesheet grid: one row per worker, one column per day showing IN → OUT and hours.
  * Green = full pair, amber = OUT missing, blue outline = corrected by hand, blank = absent. Click a cell to fix it.
  */
-export function Timesheet({ rows, from, to, onCell, sel, onPick, onPickRow, onPickCol }: {
+export function Timesheet({ rows, from, to, onCell, sel, onPick, onPickRow, onPickCol, scrollClass }: {
+  /** Height limit of the scroll box, so the day header stays on top while scrolling down. */
+  scrollClass?: string;
   rows: SheetRow[]; from: string; to: string; onCell?: (w: SheetRow['worker'], date: string) => void;
   /** Edit mode: selected cells (`workerId|date`), click / shift-click a cell, click a name (row) or a day (column). */
   sel?: Set<string>; onPick?: (workerId: string, date: string, shift: boolean) => void; onPickRow?: (workerId: string) => void; onPickCol?: (date: string) => void;
@@ -30,23 +32,23 @@ export function Timesheet({ rows, from, to, onCell, sel, onPick, onPickRow, onPi
   const dayTotal = (d: string) => rows.reduce((s, r) => s + (r.days.find((x) => x.date === d)?.hours ?? 0), 0);
   const dayCount = (d: string) => rows.filter((r) => r.days.some((x) => x.date === d)).length;
   return (
-    <div className="overflow-x-auto rounded-xl border border-line bg-white print:overflow-visible print:rounded-none print:border-0">
+    <div className={cx('overflow-auto overscroll-contain rounded-xl border border-line bg-white print:max-h-none print:overflow-visible print:rounded-none print:border-0', scrollClass ?? 'max-h-[calc(100vh-230px)]')}>
       <table className="w-full border-separate border-spacing-0 text-xs print:text-[9px]">
         <thead>
           <tr>
-            <th className="sticky left-0 z-[2] min-w-[190px] border-b border-line bg-slate-50 px-3 py-2 text-left print:min-w-[120px] text-[11px] font-semibold text-slate-600">Worker</th>
+            <th className="sticky left-0 top-0 z-[4] min-w-[190px] border-b border-line bg-slate-50 px-3 py-2 text-left print:min-w-[120px] text-[11px] font-semibold text-slate-600">Worker</th>
             {days.map((d) => {
               const dt = new Date(`${d}T00:00:00Z`);
               const sun = dt.getUTCDay() === 0;
               return (
-                <th key={d} onClick={() => onPickCol?.(d)} title={editing ? 'Select this day for everyone' : undefined} className={cx('min-w-[78px] border-b border-l border-line px-1.5 py-2 text-center font-semibold print:min-w-0', editing && 'cursor-pointer hover:bg-brand-100', d === today ? 'bg-brand-50 text-brand-800' : sun ? 'bg-amber-50/60 text-amber-800' : 'bg-slate-50 text-slate-600')}>
+                <th key={d} onClick={() => onPickCol?.(d)} title={editing ? 'Select this day for everyone' : undefined} className={cx('sticky top-0 z-[2] min-w-[78px] border-b border-l border-line px-1.5 py-2 text-center font-semibold print:min-w-0', editing && 'cursor-pointer hover:bg-brand-100', d === today ? 'bg-brand-50 text-brand-800' : sun ? 'bg-amber-50 text-amber-800' : 'bg-slate-50 text-slate-600')}>
                   <div className="text-[10px] font-medium opacity-70">{DOW[dt.getUTCDay()]}</div>
                   <div className="text-[13px]">{d.slice(8)}</div>
                 </th>
               );
             })}
-            <th className="min-w-[64px] border-b border-l border-line bg-slate-50 px-2 py-2 text-right text-[11px] font-semibold text-slate-600">Days</th>
-            <th className="min-w-[72px] border-b border-l border-line bg-slate-50 px-2 py-2 text-right text-[11px] font-semibold text-slate-600">Hours</th>
+            <th className="sticky top-0 z-[2] min-w-[64px] border-b border-l border-line bg-slate-50 px-2 py-2 text-right text-[11px] font-semibold text-slate-600">Days</th>
+            <th className="sticky top-0 z-[2] min-w-[72px] border-b border-l border-line bg-slate-50 px-2 py-2 text-right text-[11px] font-semibold text-slate-600">Hours</th>
           </tr>
         </thead>
         <tbody>
@@ -87,8 +89,8 @@ export function Timesheet({ rows, from, to, onCell, sel, onPick, onPickRow, onPi
           ))}
         </tbody>
         <tfoot>
-          <tr className="bg-slate-50 text-[11px] font-semibold text-slate-700">
-            <td className="sticky left-0 z-[1] bg-slate-50 px-3 py-2">Present / hours</td>
+          <tr className="text-[11px] font-semibold text-slate-700 [&>td]:sticky [&>td]:bottom-0 [&>td]:z-[2] [&>td]:border-t [&>td]:bg-slate-50 print:[&>td]:static">
+            <td className="left-0 !z-[4] px-3 py-2">Present / hours</td>
             {days.map((d) => (
               <td key={d} className="border-l border-line px-1 py-2 text-center tabular-nums">{dayCount(d) ? <>{dayCount(d)}<div className="text-[10px] font-normal text-slate-500">{Math.round(dayTotal(d))}h</div></> : '—'}</td>
             ))}
