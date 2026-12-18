@@ -127,10 +127,11 @@ export function DataTable<T extends { id: string }>({ rows, columns: allColumns,
     );
   };
   const right = (c: Column<T>) => /\btext-right\b/.test(c.className ?? '');
-  const line = grid ? 'border-r border-slate-200 last:border-r-0' : '';
+  const line = grid ? 'border-r border-slate-300/70 last:border-r-0' : '';
+  const rowLine = grid ? 'border-slate-200' : 'border-slate-100';
   const label = (c: Column<T>) => (typeof c.header === 'string' ? c.header : c.key);
   const add = (f: Filter) => { setFilters((p) => [...p.filter((x) => !(x.key === f.key && x.op === f.op)), f]); setMenu(null); };
-  const pad = dense ? 'px-3 py-1' : 'px-3 py-1.5';
+  const pad = grid ? 'px-2.5 py-[5px]' : dense ? 'px-3 py-1' : 'px-3 py-1.5';
   const hasTotals = columns.some((c) => c.total);
   // Full screen: the table alone over the whole screen (Esc to come back).
   const [full, setFull] = useState(false);
@@ -194,12 +195,12 @@ export function DataTable<T extends { id: string }>({ rows, columns: allColumns,
         </div>
       )}
       <div className={cx('border border-line bg-white', grid ? 'overflow-auto rounded-b-xl' : 'rounded-xl', full ? 'min-h-0 flex-1 overflow-auto' : grid ? 'max-h-[calc(100vh-250px)]' : 'overflow-x-auto')}>
-        <table className={cx('border-separate border-spacing-0 tabular-nums', dense ? 'w-full text-xs' : 'w-full text-sm')}>
+        <table className={cx('border-separate border-spacing-0 tabular-nums text-slate-900', grid ? 'w-full text-[13px]' : dense ? 'w-full text-xs' : 'w-full text-sm')}>
           <thead className="sticky top-0 z-[1]">
             <tr>
               {onSelect && <th className={cx('w-8 border-b border-line bg-slate-50', pad, line)}><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Select all" /></th>}
               {columns.map((c) => <th key={c.key} draggable={grid && canGroup(c)} onDragStart={(e) => e.dataTransfer.setData('text/col', c.key)} title={grid && canGroup(c) ? 'Drag to the group panel to group by this' : undefined}
-                className={cx('whitespace-nowrap border-b border-line bg-slate-50 text-xs font-semibold text-slate-600', right(c) ? 'text-right' : 'text-left', pad, line, grid && canGroup(c) && 'cursor-grab', c.headClassName)}>{head(c)}</th>)}
+                className={cx('whitespace-nowrap border-b border-line text-xs font-semibold', grid ? 'bg-slate-100 text-slate-800' : 'bg-slate-50 text-slate-700', right(c) ? 'text-right' : 'text-left', pad, line, grid && canGroup(c) && 'cursor-grab', c.headClassName)}>{head(c)}</th>)}
               {dense && <th className="w-full border-b border-line bg-slate-50" />}
             </tr>
             {search && (
@@ -229,15 +230,15 @@ export function DataTable<T extends { id: string }>({ rows, columns: allColumns,
                   </tr>
                 )}
                 {!closed.has(g) && list.map((r, i) => (
-                  <tr key={r.id} className={cx('group', sel.has(r.id) ? 'bg-brand-50/70' : grid ? cx(i % 2 && 'bg-slate-50/70', 'hover:bg-amber-50/70') : 'hover:bg-slate-50', onRowClick && 'cursor-pointer', rowClass?.(r))} onClick={() => onRowClick?.(r)}>
-                    {onSelect && <td className={cx('border-b border-slate-100', pad, line)} onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label="Select row" /></td>}
+                  <tr key={r.id} className={cx('group', sel.has(r.id) ? 'bg-brand-50/70' : grid ? cx(i % 2 ? 'bg-slate-100/70' : 'bg-white', 'hover:!bg-amber-50') : 'hover:bg-slate-50', onRowClick && 'cursor-pointer', rowClass?.(r))} onClick={() => onRowClick?.(r)}>
+                    {onSelect && <td className={cx('border-b', rowLine, pad, line)} onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label="Select row" /></td>}
                     {columns.map((c) => (
-                      <td key={c.key} className={cx('whitespace-nowrap border-b border-slate-100', pad, line, c.className)}
+                      <td key={c.key} className={cx('whitespace-nowrap border-b', rowLine, pad, line, c.className)}
                         onContextMenu={(e) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, window.innerWidth - 230), y: Math.min(e.clientY, window.innerHeight - 260), col: c, value: valueOf(c, r) }); }}>
                         {c.cell(r)}
                       </td>
                     ))}
-                    {dense && <td className="border-b border-slate-100" />}
+                    {dense && <td className={cx('border-b', rowLine)} />}
                   </tr>
                 ))}
               </Fragment>
