@@ -27,6 +27,7 @@ export const NAV: { section: string; items: Item[] }[] = [
     items: [
       { to: '/hisab', label: 'Agency hisab / khata', icon: <Calculator className="h-4 w-4" />, admin: true },
       { to: '/depart', label: 'Depart pay', icon: <HandCoins className="h-4 w-4" />, admin: true },
+      { to: '/depart-register', label: 'Depart register', icon: <Table2 className="h-4 w-4" />, admin: true },
       { to: '/payouts', label: 'Payouts', icon: <IndianRupee className="h-4 w-4" />, admin: true },
       { to: '/ledger', label: 'Advances / Bills / Paid', icon: <Wallet className="h-4 w-4" />, admin: true },
       { to: '/payment-history', label: 'Payment history', icon: <History className="h-4 w-4" />, admin: true },
@@ -49,7 +50,7 @@ export const NAV: { section: string; items: Item[] }[] = [
   },
 ];
 const TITLES: [RegExp, string][] = [
-  [/^\/$/, 'Dashboard'], [/^\/punch/, 'Face attendance'], [/^\/attendance/, 'Attendance'], [/^\/board/, 'Agency board'], [/^\/diary/, 'Site diary'], [/^\/timesheet/, 'Timesheet'], [/^\/hisab/, 'Agency hisab'], [/^\/depart/, 'Depart pay'], [/^\/workers\/new/, 'New worker'], [/^\/workers\/spot/, 'Spot registration'], [/^\/workers\/[^/]+\/edit/, 'Edit worker'],
+  [/^\/$/, 'Dashboard'], [/^\/punch/, 'Face attendance'], [/^\/attendance/, 'Attendance'], [/^\/board/, 'Agency board'], [/^\/diary/, 'Site diary'], [/^\/timesheet/, 'Timesheet'], [/^\/hisab/, 'Agency hisab'], [/^\/depart-register/, 'Depart register'], [/^\/depart/, 'Depart pay'], [/^\/workers\/new/, 'New worker'], [/^\/workers\/spot/, 'Spot registration'], [/^\/workers\/[^/]+\/edit/, 'Edit worker'],
   [/^\/workers\/./, 'Worker'], [/^\/workers/, 'Workers'], [/^\/police/, 'Police verification'], [/^\/payouts\/statement/, 'Statement'], [/^\/payouts/, 'Payouts'], [/^\/ledger/, 'Advances / Bills / Paid'], [/^\/payment-history/, 'Payment history'],
   [/^\/agencies/, 'Agencies'], [/^\/sites/, 'Sites'], [/^\/masters/, 'Masters'], [/^\/devices/, 'Devices'], [/^\/users/, 'Users'], [/^\/settings/, 'Settings'], [/^\/account/, 'Account'],
 ];

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Maximize2, Minimize2, X } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Columns3, FilterX, Layers, Maximize2, Minimize2, RefreshCw, Search, X } from 'lucide-react';
 import { cx } from './ui';
 
 export interface Column<T> {
@@ -14,6 +14,10 @@ export interface Column<T> {
   total?: (rows: T[]) => ReactNode;
   className?: string;
   headClassName?: string;
+  /** Grid mode: hidden until turned on in the column chooser. */
+  hidden?: boolean;
+  /** Grid mode: can be dragged to the group panel (default: when it has a text/sort value). */
+  groupable?: boolean;
 }
 type Filter = { key: string; label: string; op: 'eq' | 'ne' | 'has'; value: string };
 
@@ -21,7 +25,18 @@ type Filter = { key: string; label: string; op: 'eq' | 'ne' | 'has'; value: stri
  * Sortable, filterable table with row checkboxes. Right-click a cell: keep only / hide that value, contains…, sort, copy.
  * `dense` = compact report rows.
  */
-export function DataTable<T extends { id: string }>({ rows, columns, selected, onSelect, initialSort, onRowClick, empty, dense, onVisible, search, actions }: {
+export function DataTable<T extends { id: string }>({ rows, columns: allColumns, selected, onSelect, initialSort, onRowClick, empty, dense, onVisible, search, actions, grid, storageKey, onRefresh, found, rowClass }: {
+  /**
+   * Grid mode (industry style): tool bar with group panel (drag a column header there), quick search over all columns,
+   * column chooser, clear filters, refresh, zebra rows, column lines and a header that stays on top while scrolling.
+   */
+  grid?: boolean;
+  /** Remember hidden columns and grouping in this browser under this name. */
+  storageKey?: string;
+  onRefresh?: () => void;
+  /** Footer text, e.g. (n) => `${n} workers found`. */
+  found?: (n: number) => ReactNode;
+  rowClass?: (row: T) => string | undefined;
   /** Buttons shown above the table in full screen (e.g. Pay), since the page toolbar is hidden then. */
   actions?: ReactNode;
   rows: T[]; columns: Column<T>[]; selected?: string[]; onSelect?: (ids: string[]) => void;
@@ -31,6 +46,15 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
   /** A search box under every header (contains-match on that column). */
   search?: boolean;
 }) {
+  const saved = (() => { try { return storageKey ? JSON.parse(localStorage.getItem(`grid:${storageKey}`) ?? 'null') : null; } catch { return null; } })();
+  const [hiddenCols, setHiddenCols] = useState<string[]>(() => saved?.hidden ?? allColumns.filter((c) => c.hidden).map((c) => c.key));
+  const [groupKey, setGroupKey] = useState<string | null>(saved?.group ?? null);
+  const [quick, setQuick] = useState('');
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [chooser, setChooser] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  useEffect(() => { if (storageKey) try { localStorage.setItem(`grid:${storageKey}`, JSON.stringify({ hidden: hiddenCols, group: groupKey })); } catch { /* ignore */ } }, [storageKey, hiddenCols.join(','), groupKey]);
+  const columns = grid ? allColumns.filter((c) => !hiddenCols.includes(c.key)) : allColumns;
   const [sort, setSort] = useState(initialSort ?? null);
   const [filters, setFilters] = useState<Filter[]>([]);
   const [colQ, setColQ] = useState<Record<string, string>>({});
@@ -42,7 +66,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
   const shown = useMemo(() => {
     let list = rows;
     for (const f of filters) {
-      const c = columns.find((x) => x.key === f.key);
+      const c = allColumns.find((x) => x.key === f.key);
       if (!c) continue;
       const q = f.value.toLowerCase();
       list = list.filter((r) => {
@@ -51,11 +75,13 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
       });
     }
     for (const [k, q] of Object.entries(colQ)) {
-      const c = columns.find((x) => x.key === k);
+      const c = allColumns.find((x) => x.key === k);
       const t = q.trim().toLowerCase();
       if (c && t) list = list.filter((r) => valueOf(c, r).toLowerCase().includes(t));
     }
-    const col = columns.find((c) => c.key === sort?.key);
+    const qq = quick.trim().toLowerCase();
+    if (qq) list = list.filter((r) => allColumns.some((c) => valueOf(c, r).toLowerCase().includes(qq)));
+    const col = allColumns.find((c) => c.key === sort?.key);
     if (!col?.sort || !sort) return list;
     const get = col.sort;
     return [...list].sort((a, b) => {
@@ -66,7 +92,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
       const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'en', { numeric: true, sensitivity: 'base' });
       return sort.dir === 'asc' ? r : -r;
     });
-  }, [rows, columns, sort, filters, colQ]);
+  }, [rows, allColumns, sort, filters, colQ, quick]);
   useEffect(() => onVisible?.(shown), [shown]);
   useEffect(() => {
     if (!menu) return;
@@ -76,6 +102,16 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
     return () => { window.removeEventListener('click', close); window.removeEventListener('scroll', close, true); };
   }, [menu]);
 
+  const groupCol = grid && groupKey ? allColumns.find((c) => c.key === groupKey) ?? null : null;
+  const groups = useMemo(() => {
+    if (!groupCol) return null;
+    const m = new Map<string, T[]>();
+    for (const r of shown) { const k = valueOf(groupCol, r); const x = m.get(k) ?? []; x.push(r); m.set(k, x); }
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }));
+  }, [shown, groupCol]);
+  const canGroup = (c: Column<T>) => c.groupable ?? !!(c.text || c.sort);
+
+  useEffect(() => { if (!chooser) return; const c = () => setChooser(false); window.addEventListener('click', c); return () => window.removeEventListener('click', c); }, [chooser]);
   const sel = new Set(selected ?? []);
   const allOn = shown.length > 0 && shown.every((r) => sel.has(r.id));
   const toggleAll = () => onSelect?.(allOn ? [] : shown.map((r) => r.id));
@@ -91,6 +127,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
     );
   };
   const right = (c: Column<T>) => /\btext-right\b/.test(c.className ?? '');
+  const line = grid ? 'border-r border-slate-200 last:border-r-0' : '';
   const label = (c: Column<T>) => (typeof c.header === 'string' ? c.header : c.key);
   const add = (f: Filter) => { setFilters((p) => [...p.filter((x) => !(x.key === f.key && x.op === f.op)), f]); setMenu(null); };
   const pad = dense ? 'px-3 py-1' : 'px-3 py-1.5';
@@ -107,16 +144,45 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
   }, [full]);
   return (
     <div className={full ? 'fixed inset-0 z-40 flex flex-col bg-canvas p-2 sm:p-3' : undefined}>
-      <div className="mb-1 flex items-center justify-end gap-2 text-xs text-slate-500 print:hidden">
+      {grid && (
+        <div className="mb-0 flex flex-wrap items-center gap-2 rounded-t-xl border border-b-0 border-line bg-white px-2 py-1.5 print:hidden">
+          <div className={cx('flex min-h-[30px] min-w-[220px] flex-1 items-center gap-2 rounded-md border border-dashed px-2 text-xs', dragOver ? 'border-brand-500 bg-brand-50' : 'border-slate-300 text-slate-400')}
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => { e.preventDefault(); setDragOver(false); const k = e.dataTransfer.getData('text/col'); if (k) { setGroupKey(k); setClosed(new Set()); } }}>
+            <Layers className="h-3.5 w-3.5 shrink-0" />
+            {groupCol ? <span className="inline-flex items-center gap-1 rounded bg-brand-600 px-2 py-0.5 font-semibold text-white">Grouped by {label(groupCol)}<button onClick={() => setGroupKey(null)} aria-label="Remove grouping"><X className="h-3 w-3" /></button></span>
+              : <span>Drag a column header here to group</span>}
+            <select className="ml-auto rounded border-0 bg-transparent py-0 text-xs text-slate-500 focus:ring-0" value={groupKey ?? ''} onChange={(e) => { setGroupKey(e.target.value || null); setClosed(new Set()); }} title="Group by">
+              <option value="">No group</option>{allColumns.filter(canGroup).map((c) => <option key={c.key} value={c.key}>{label(c)}</option>)}
+            </select>
+          </div>
+          <label className="relative"><Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" /><input className="h-[30px] w-52 rounded-md border border-slate-300 pl-7 pr-2 text-xs outline-none focus:border-brand-400" placeholder="Quick search grid" value={quick} onChange={(e) => setQuick(e.target.value)} /></label>
+          <div className="relative">
+            <button type="button" className="grid-btn" title="Show / hide columns" onClick={(e) => { e.stopPropagation(); setChooser(!chooser); }}><Columns3 className="h-4 w-4" /></button>
+            {chooser && (
+              <div className="absolute right-0 top-full z-30 mt-1 max-h-80 w-56 overflow-auto rounded-lg border border-line bg-white p-1 text-sm shadow-lg" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-between px-2 py-1 text-xs text-slate-400"><span>Columns</span><button className="text-brand-700" onClick={() => setHiddenCols([])}>Show all</button></div>
+                {allColumns.map((c) => <label key={c.key} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 hover:bg-slate-50"><input type="checkbox" checked={!hiddenCols.includes(c.key)} onChange={() => setHiddenCols((h) => (h.includes(c.key) ? h.filter((x) => x !== c.key) : [...h, c.key]))} />{label(c) || c.key}</label>)}
+              </div>
+            )}
+          </div>
+          <button type="button" className="grid-btn" title="Clear all filters and searches" disabled={!filters.length && !quick && !Object.values(colQ).some(Boolean)} onClick={() => { setFilters([]); setQuick(''); setColQ({}); }}><FilterX className="h-4 w-4" /></button>
+          {groups && <button type="button" className="grid-btn text-xs font-semibold" title="Open / close all groups" onClick={() => setClosed(closed.size ? new Set() : new Set(groups.map((g) => g[0])))}>{closed.size ? 'Open all' : 'Close all'}</button>}
+          {onRefresh && <button type="button" className="grid-btn" title="Refresh" onClick={onRefresh}><RefreshCw className="h-4 w-4" /></button>}
+          <button type="button" className="grid-btn" onClick={() => setFull(!full)} title={full ? 'Exit full screen (Esc)' : 'Full screen'}>{full ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}</button>
+          {full && actions && <span className="flex flex-wrap items-center gap-1.5">{actions}</span>}
+        </div>
+      )}
+      {!grid && <div className="mb-1 flex items-center justify-end gap-2 text-xs text-slate-500 print:hidden">
         {selected && selected.length > 0 && <span className="mr-auto font-medium text-brand-700">{selected.length} ticked</span>}
         {full && actions && <span className="mr-auto flex flex-wrap items-center gap-1.5">{actions}</span>}
         <span>{shown.length} row(s)</span>
         <button type="button" className="inline-flex items-center gap-1 rounded-md border border-line bg-white px-2 py-0.5 font-medium text-slate-600 hover:border-brand-300 hover:text-brand-700" onClick={() => setFull(!full)} title={full ? 'Back (Esc)' : 'Show this table on the whole screen'}>
           {full ? <><Minimize2 className="h-3.5 w-3.5" /> Exit full screen</> : <><Maximize2 className="h-3.5 w-3.5" /> Full screen</>}
         </button>
-      </div>
+      </div>}
       {filters.length > 0 && (
-        <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+        <div className={cx('flex flex-wrap items-center gap-1.5 text-xs', grid ? 'border-x border-line bg-white px-2 pb-1.5' : 'mb-1.5')}>
           {filters.map((f, i) => (
             <span key={i} className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-brand-800">
               {f.label} {f.op === 'eq' ? '=' : f.op === 'ne' ? '≠' : '∋'} <b>{f.value || '(blank)'}</b>
@@ -127,19 +193,20 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
           <span className="text-slate-400">{shown.length} of {rows.length}</span>
         </div>
       )}
-      <div className={cx('rounded-xl border border-line bg-white', full ? 'min-h-0 flex-1 overflow-auto' : 'overflow-x-auto')}>
+      <div className={cx('border border-line bg-white', grid ? 'overflow-auto rounded-b-xl' : 'rounded-xl', full ? 'min-h-0 flex-1 overflow-auto' : grid ? 'max-h-[calc(100vh-250px)]' : 'overflow-x-auto')}>
         <table className={cx('border-separate border-spacing-0 tabular-nums', dense ? 'w-full text-xs' : 'w-full text-sm')}>
           <thead className="sticky top-0 z-[1]">
             <tr>
-              {onSelect && <th className={cx('w-8 border-b border-line bg-slate-50', pad)}><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Select all" /></th>}
-              {columns.map((c) => <th key={c.key} className={cx('whitespace-nowrap border-b border-line bg-slate-50 text-xs font-semibold text-slate-600', right(c) ? 'text-right' : 'text-left', pad, c.headClassName)}>{head(c)}</th>)}
+              {onSelect && <th className={cx('w-8 border-b border-line bg-slate-50', pad, line)}><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Select all" /></th>}
+              {columns.map((c) => <th key={c.key} draggable={grid && canGroup(c)} onDragStart={(e) => e.dataTransfer.setData('text/col', c.key)} title={grid && canGroup(c) ? 'Drag to the group panel to group by this' : undefined}
+                className={cx('whitespace-nowrap border-b border-line bg-slate-50 text-xs font-semibold text-slate-600', right(c) ? 'text-right' : 'text-left', pad, line, grid && canGroup(c) && 'cursor-grab', c.headClassName)}>{head(c)}</th>)}
               {dense && <th className="w-full border-b border-line bg-slate-50" />}
             </tr>
             {search && (
               <tr>
-                {onSelect && <th className="border-b border-line bg-slate-50" />}
+                {onSelect && <th className={cx('border-b border-line bg-slate-50', line)} />}
                 {columns.map((c) => (
-                  <th key={c.key} className="border-b border-line bg-slate-50 px-1 py-1">
+                  <th key={c.key} className={cx('border-b border-line bg-slate-50 px-1 py-1', line)}>
                     {(c.text || c.sort) && <input className={cx('w-full min-w-[3rem] rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs font-normal outline-none focus:border-brand-400', right(c) && 'text-right')} placeholder="Search" value={colQ[c.key] ?? ''} onChange={(e) => setColQ((p) => ({ ...p, [c.key]: e.target.value }))} />}
                   </th>
                 ))}
@@ -148,24 +215,39 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
             )}
           </thead>
           <tbody>
-            {shown.map((r) => (
-              <tr key={r.id} className={cx('group', sel.has(r.id) ? 'bg-brand-50/70' : 'hover:bg-slate-50', onRowClick && 'cursor-pointer')} onClick={() => onRowClick?.(r)}>
-                {onSelect && <td className={cx('border-b border-slate-100', pad)} onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label="Select row" /></td>}
-                {columns.map((c) => (
-                  <td key={c.key} className={cx('whitespace-nowrap border-b border-slate-100', pad, c.className)}
-                    onContextMenu={(e) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, window.innerWidth - 230), y: Math.min(e.clientY, window.innerHeight - 260), col: c, value: valueOf(c, r) }); }}>
-                    {c.cell(r)}
-                  </td>
+            {(groups ?? [['', shown] as [string, T[]]]).map(([g, list]) => (
+              <Fragment key={g || '_'}>
+                {groups && (
+                  <tr className="cursor-pointer bg-slate-100 hover:bg-slate-200/70" onClick={() => setClosed((c) => { const n = new Set(c); n.has(g) ? n.delete(g) : n.add(g); return n; })}>
+                    {onSelect && <td className={cx('border-b border-line', pad)} onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={list.every((r) => sel.has(r.id))} onChange={() => { const all = list.every((r) => sel.has(r.id)); onSelect?.(all ? [...sel].filter((id) => !list.some((r) => r.id === id)) : [...new Set([...sel, ...list.map((r) => r.id)])]); }} aria-label="Select group" /></td>}
+                    {columns.map((c, i) => i === 0
+                      ? <td key={c.key} className={cx('whitespace-nowrap border-b border-line font-semibold text-slate-800', pad)}>
+                          <span className="inline-flex items-center gap-1">{closed.has(g) ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}{groupCol ? label(groupCol) : ''}: {g || '(blank)'} <span className="font-normal text-slate-500">({list.length})</span></span>
+                        </td>
+                      : <td key={c.key} className={cx('whitespace-nowrap border-b border-line font-semibold text-slate-700', pad, c.className)}>{c.total?.(list)}</td>)}
+                    {dense && <td className="border-b border-line" />}
+                  </tr>
+                )}
+                {!closed.has(g) && list.map((r, i) => (
+                  <tr key={r.id} className={cx('group', sel.has(r.id) ? 'bg-brand-50/70' : grid ? cx(i % 2 && 'bg-slate-50/70', 'hover:bg-amber-50/70') : 'hover:bg-slate-50', onRowClick && 'cursor-pointer', rowClass?.(r))} onClick={() => onRowClick?.(r)}>
+                    {onSelect && <td className={cx('border-b border-slate-100', pad, line)} onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label="Select row" /></td>}
+                    {columns.map((c) => (
+                      <td key={c.key} className={cx('whitespace-nowrap border-b border-slate-100', pad, line, c.className)}
+                        onContextMenu={(e) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, window.innerWidth - 230), y: Math.min(e.clientY, window.innerHeight - 260), col: c, value: valueOf(c, r) }); }}>
+                        {c.cell(r)}
+                      </td>
+                    ))}
+                    {dense && <td className="border-b border-slate-100" />}
+                  </tr>
                 ))}
-                {dense && <td className="border-b border-slate-100" />}
-              </tr>
+              </Fragment>
             ))}
           </tbody>
           {hasTotals && shown.length > 0 && (
-            <tfoot>
+            <tfoot className={grid ? 'sticky bottom-0 z-[1]' : undefined}>
               <tr className="bg-slate-50 font-semibold">
-                {onSelect && <td className={pad} />}
-                {columns.map((c) => <td key={c.key} className={cx('whitespace-nowrap border-t border-line', pad, c.className)}>{c.total?.(shown)}</td>)}
+                {onSelect && <td className={cx('border-t border-line bg-slate-50', pad)} />}
+                {columns.map((c) => <td key={c.key} className={cx('whitespace-nowrap border-t border-line bg-slate-50', pad, c.className)}>{c.total?.(shown)}</td>)}
                 {dense && <td className="border-t border-line" />}
               </tr>
             </tfoot>
@@ -173,6 +255,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
         </table>
         {!shown.length && empty}
       </div>
+      {grid && <div className="py-1.5 text-center text-sm font-medium text-brand-700 print:hidden">{found ? found(shown.length) : `(${shown.length}) rows`}{shown.length !== rows.length && <span className="ml-1 text-slate-400">of {rows.length}</span>}</div>}
       {menu && (
         <div className="fixed z-50 w-56 overflow-hidden rounded-lg border border-line bg-white py-1 text-sm shadow-lg" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
           <div className="truncate px-3 py-1 text-xs text-slate-400">{label(menu.col)}: {menu.value || '(blank)'}</div>

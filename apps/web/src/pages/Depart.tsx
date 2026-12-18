@@ -11,7 +11,7 @@ import { Empty, Field, Loading, Modal, Spinner, cx } from '@/components/ui';
 
 type Month = { from: string; to: string; label: string; present: number; hours: number; days: number; ot: number; short: number; miss_ok: number; miss_absent: number; earned: number; paid: number; balance: number };
 type DayX = { h: number; ot: number; st: string; n: string[] };
-type Row = { id: string; code: string; device_pin: string | null; name: string; agency_id: string; agency_name: string; present: number; hours: number; days: number; basis: string; rate: number; earned: number; paid: number; last_paid: string | null; balance: number; due_months: string[]; months: Month[]; att: Record<string, number>; ot: number; short: number; miss_ok: number; miss_absent: number; ruled: boolean; attx?: Record<string, DayX>; raw: Record<string, string>; base_rate: number; rate_hist: { rate: number; from: string }[] };
+export type Row = { mobile?: string | null; gender?: string | null; last_punch?: string | null; today?: { in: string; out: string | null } | null; id: string; code: string; device_pin: string | null; name: string; agency_id: string; agency_name: string; present: number; hours: number; days: number; basis: string; rate: number; earned: number; paid: number; last_paid: string | null; balance: number; due_months: string[]; months: Month[]; att: Record<string, number>; ot: number; short: number; miss_ok: number; miss_absent: number; ruled: boolean; attx?: Record<string, DayX>; raw: Record<string, string>; base_rate: number; rate_hist: { rate: number; from: string }[] };
 const sumBy = (rows: Row[], f: (r: Row) => number) => rows.reduce((s, r) => s + (Number(f(r)) || 0), 0);
 const monthOptions = () => { const out: { v: string; l: string }[] = []; const t = todayIST(); for (let i = 0; i < 12; i++) { const d = new Date(Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1 - i, 1)); out.push({ v: d.toISOString().slice(0, 7), l: d.toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }) }); } return out; };
 
@@ -114,7 +114,7 @@ export default function Depart() {
   );
 }
 
-function PaySummary({ rows, pay, siteId, dayHours, onClose, onDone }: { rows: Row[]; pay: (w: Row) => number; siteId: string | null; dayHours: number; onClose: () => void; onDone: () => void }) {
+export function PaySummary({ rows, pay, siteId, dayHours, onClose, onDone }: { rows: Row[]; pay: (w: Row) => number; siteId: string | null; dayHours: number; onClose: () => void; onDone: () => void }) {
   const [f, setF] = useState({ pay_date: todayIST(), mode: 'cash', reference: '', note: '' });
   const [att, setAtt] = useState(false);
   // One editable amount per worker per month still due; the grid amount is spread over the oldest months first.
@@ -243,7 +243,7 @@ function PaySummary({ rows, pay, siteId, dayHours, onClose, onDone }: { rows: Ro
 }
 
 /** Month-wise attendance register of the workers (tabs per month): hours each day, totals and what the month earned. */
-function AttendanceView({ rows, months, dayHours, onClose }: { rows: Row[]; months: { from: string; to: string; label: string }[]; dayHours: number; onClose: () => void }) {
+export function AttendanceView({ rows, months, dayHours, onClose }: { rows: Row[]; months: { from: string; to: string; label: string }[]; dayHours: number; onClose: () => void }) {
   const list = months.length ? months : [{ from: `${todayIST().slice(0, 7)}-01`, to: todayIST(), label: 'This month' }];
   const [mi, setMi] = useState(0);
   const m = list[Math.min(mi, list.length - 1)];
@@ -400,7 +400,7 @@ function RulesDialog({ agency, onClose }: { agency: any; onClose: () => void }) 
 }
 
 /** Bulk per-person day rate from an effective date; earlier days keep their old rate. */
-function RateDialog({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
+export function RateDialog({ rows, onClose }: { rows: Row[]; onClose: () => void }) {
   const [rate, setRate] = useState('');
   const [from, setFrom] = useState(`${todayIST().slice(0, 7)}-01`);
   const save = useSave({ invalidate: ['depart'], onSuccess: (r: any) => { alert(r.message); onClose(); } });

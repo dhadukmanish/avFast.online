@@ -9,7 +9,7 @@ export interface Filters {
   workerId?: string | null;
 }
 export interface WorkerDays {
-  worker: { id: string; code: string; name: string; photo_file: string | null; agency_id: string | null; agency_name: string | null; site_id: string | null; site_name: string | null; work_type: string | null; rate_type: RateType; rate: number; pay_to: 'agency' | 'worker'; device_pin: string | null; status: string };
+  worker: { id: string; code: string; name: string; photo_file: string | null; agency_id: string | null; agency_name: string | null; site_id: string | null; site_name: string | null; work_type: string | null; rate_type: RateType; rate: number; pay_to: 'agency' | 'worker'; device_pin: string | null; status: string; mobile?: string | null; gender?: string | null };
   days: (DayCalc & { overridden?: boolean; note?: string | null })[];
   total: { hours: number; days: number; amount: number };
 }
@@ -32,7 +32,7 @@ export async function computeRange(f: Filters): Promise<WorkerDays[]> {
   const overrides = await sql`select worker_id, work_date, hours, note, to_char(in_time, 'HH24:MI') as in_t, to_char(out_time, 'HH24:MI') as out_t from attendance_overrides where work_date between ${f.from} and ${f.to} ${f.workerId ? sql`and worker_id = ${f.workerId}` : sql``}`;
   const punchedIds = [...new Set(punches.map((p) => p.worker_id as string))];
   const workers = await sql`
-    select w.id, w.code, w.name, w.photo_file, w.agency_id, a.name as agency_name, w.site_id, s.name as site_name, t.name as work_type, w.rate_type, w.rate::float as rate, w.pay_to, w.device_pin, w.status
+    select w.id, w.code, w.name, w.photo_file, w.agency_id, a.name as agency_name, w.site_id, s.name as site_name, t.name as work_type, w.rate_type, w.rate::float as rate, w.pay_to, w.device_pin, w.status, w.mobile, w.gender
     from workers w left join agencies a on a.id = w.agency_id left join sites s on s.id = w.site_id left join work_types t on t.id = w.work_type_id
     where ((w.status = 'active' ${inList('w.site_id', f.sites)}) ${punchedIds.length ? sql`or w.id in ${sql(punchedIds)}` : sql``})
     ${f.agencyId === 'none' ? sql`and w.agency_id is null` : f.agencyId ? sql`and w.agency_id = ${f.agencyId}` : sql``}

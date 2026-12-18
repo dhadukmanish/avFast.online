@@ -13,6 +13,7 @@
   .btn { @apply inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded px-3.5 py-[7px] text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
   .btn-primary { @apply btn bg-brand-600 text-white hover:bg-brand-700 active:bg-brand-800; }
   .btn-secondary { @apply btn border border-slate-300 bg-white text-slate-900 hover:border-slate-400 hover:bg-slate-100 active:bg-slate-200; }
+  .grid-btn { @apply inline-flex h-[30px] min-w-[30px] items-center justify-center rounded-md border border-slate-300 bg-white px-1.5 text-slate-600 hover:border-brand-400 hover:text-brand-700 disabled:opacity-40; }
   .btn-ghost { @apply btn text-slate-700 hover:bg-slate-200/70 hover:text-brand-700; }
   .btn-danger { @apply btn border border-[#F1BBBC] bg-[#FDF3F4] text-[#B10E1C] hover:bg-[#F9D9DA]; }
   .btn-wa { @apply btn bg-[#25D366] text-white hover:bg-[#1fb858]; }

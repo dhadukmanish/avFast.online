@@ -150,6 +150,9 @@ export default async function departRoutes(app: FastifyInstance) {
         att: rule ? Object.fromEntries(Object.entries(attx).map(([k, v]) => [k, round2(v.h + v.ot)])) : Object.fromEntries(p.days.map((d) => [d.date, d.hours])),
         attx: rule ? attx : undefined,
         raw: Object.fromEntries(p.days.filter((d) => d.first).map((d) => [d.date, `${d.first}${d.last ? `–${d.last}` : ' (no OUT)'}`])),
+        mobile: p.worker.mobile ?? null, gender: p.worker.gender ?? null,
+        last_punch: p.days.reduce((x: string | null, d) => (d.first && (!x || d.date > x) ? d.date : x), null),
+        today: (() => { const d = p.days.find((x) => x.date === today); return d?.first ? { in: d.first, out: d.last ?? null } : null; })(),
       };
     }).filter((w) => w.months.length);
     return { day_hours: dayHours, agencies, months, from, to, rows };
