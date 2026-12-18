@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Columns3, FilterX, Layers, Maximize2, Minimize2, RefreshCw, Search, X } from 'lucide-react';
 import { cx } from './ui';
+import { useFitHeight } from '@/lib/fit';
 
 export interface Column<T> {
   key: string;
@@ -136,6 +137,7 @@ export function DataTable<T extends { id: string }>({ rows, columns: allColumns,
   const hasTotals = columns.some((c) => c.total);
   // Full screen: the table alone over the whole screen (Esc to come back).
   const [full, setFull] = useState(false);
+  const fit = useFitHeight(found || grid ? 40 : 16, !!grid && !full);
   useEffect(() => {
     if (!full) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.fixed.z-50') && setFull(false);
@@ -195,7 +197,7 @@ export function DataTable<T extends { id: string }>({ rows, columns: allColumns,
           <span className="text-slate-400">{shown.length} of {rows.length}</span>
         </div>
       )}
-      <div className={cx('border border-line bg-white', grid ? 'overflow-auto rounded-b-xl' : 'rounded-xl', full ? 'min-h-0 flex-1 overflow-auto' : grid ? 'max-h-[calc(100vh-250px)]' : 'overflow-x-auto')}>
+      <div ref={fit.ref} style={fit.style} className={cx('border border-line bg-white', grid ? 'overflow-auto rounded-b-xl' : 'rounded-xl', full ? 'min-h-0 flex-1 overflow-auto' : grid ? (fit.style ? '' : 'max-h-[calc(100vh-250px)]') : 'overflow-x-auto')}>
         <table className={cx('border-separate border-spacing-0 tabular-nums text-slate-900', grid ? 'w-full text-[13px]' : dense ? 'w-full text-xs' : 'w-full text-sm')}>
           <thead className="sticky top-0 z-[1]">
             <tr>

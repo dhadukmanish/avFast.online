@@ -5,6 +5,7 @@ import { applyRules, dateRange, fmtDate, money, ruleDayHours, todayIST, withRule
 import { api, qs, useSave } from '@/lib/api';
 import { useSiteId } from '@/lib/hooks';
 import { n2 } from '@/lib/payout';
+import { chip, tone } from '@/lib/tones';
 import { DataTable, type Column } from '@/components/DataTable';
 import { DateInput } from '@/components/DateInput';
 import { Empty, Field, Loading, Modal, Spinner, cx } from '@/components/ui';
@@ -45,30 +46,30 @@ export default function Depart() {
   const label = q.data?.months?.length ? (q.data.months.length === 1 ? q.data.months[0].label : `${q.data.months[0].label} – ${q.data.months[q.data.months.length - 1].label}`) : '';
 
   const cols: Column<Row>[] = [
-    { key: 'pin', header: 'ID', cell: (w) => w.device_pin ?? '—', sort: (w) => (w.device_pin ? Number(w.device_pin) || w.device_pin : null), className: 'text-right' },
-    { key: 'name', header: 'Name', cell: (w) => <><b>{w.name}</b> <span className="text-slate-400">{w.code}</span></>, sort: (w) => w.name },
-    { key: 'agency', header: 'Agency', cell: (w) => w.agency_name, sort: (w) => w.agency_name },
-    { key: 'present', header: 'Days', cell: (w) => w.present, sort: (w) => w.present, className: 'text-right', total: (x) => sumBy(x, (w) => w.present) },
-    { key: 'hours', header: 'Hours', cell: (w) => n2(w.hours), sort: (w) => w.hours, className: 'text-right', total: (x) => n2(sumBy(x, (w) => w.hours)) },
-    { key: 'days', header: `÷${dh} days`, cell: (w) => n2(w.days), sort: (w) => w.days, className: 'text-right', total: (x) => n2(sumBy(x, (w) => w.days)) },
+    { key: 'pin', header: 'ID', cell: (w) => (w.device_pin ? <span className="inline-block min-w-[2rem] rounded bg-slate-800 px-1.5 text-center text-[11px] font-bold text-white">{w.device_pin}</span> : '—'), sort: (w) => (w.device_pin ? Number(w.device_pin) || w.device_pin : null), text: (w) => w.device_pin ?? '', className: 'text-center', groupable: false },
+    { key: 'name', header: 'Name', cell: (w) => <><b className="text-slate-900">{w.name}</b> <span className="text-[10px] text-slate-400">{w.code}</span></>, sort: (w) => w.name, text: (w) => w.name, groupable: false },
+    { key: 'agency', header: 'Agency', cell: (w) => <span className={cx(chip, tone(w.agency_name))}>{w.agency_name}</span>, sort: (w) => w.agency_name, text: (w) => w.agency_name },
+    { key: 'present', groupable: false, header: 'Days', cell: (w) => <b className="text-emerald-800">{w.present}</b>, sort: (w) => w.present, className: 'text-right', total: (x) => sumBy(x, (w) => w.present) },
+    { key: 'hours', groupable: false, header: 'Hours', cell: (w) => n2(w.hours), sort: (w) => w.hours, className: 'text-right', total: (x) => n2(sumBy(x, (w) => w.hours)) },
+    { key: 'days', groupable: false, header: `÷${dh} days`, cell: (w) => <span className="rounded bg-brand-50 px-1.5 font-bold text-brand-800">{n2(w.days)}</span>, sort: (w) => w.days, className: 'text-right', total: (x) => n2(sumBy(x, (w) => w.days)) },
     ...(ruled ? [
-      { key: 'ot', header: 'OT hrs', cell: (w: Row) => (w.ot ? <span className="text-violet-700">{n2(w.ot)}</span> : <span className="text-slate-300">—</span>), sort: (w: Row) => w.ot, className: 'text-right', total: (x: Row[]) => n2(sumBy(x, (w) => w.ot)) },
-      { key: 'short', header: 'Short hrs', cell: (w: Row) => (w.short ? <span className="text-[#B10E1C]">{n2(w.short)}</span> : <span className="text-slate-300">—</span>), sort: (w: Row) => w.short, className: 'text-right', total: (x: Row[]) => n2(sumBy(x, (w) => w.short)) },
-      { key: 'miss', header: 'Miss punch', cell: (w: Row) => (w.miss_ok || w.miss_absent ? <span>{w.miss_ok ? <span className="text-amber-700">{w.miss_ok} ok</span> : null}{w.miss_ok && w.miss_absent ? ' · ' : ''}{w.miss_absent ? <span className="text-[#B10E1C]">{w.miss_absent} absent</span> : null}</span> : <span className="text-slate-300">—</span>), sort: (w: Row) => w.miss_ok + w.miss_absent, className: 'text-right' },
+      { key: 'ot', groupable: false, header: 'OT hrs', cell: (w: Row) => (w.ot ? <span className="text-violet-700">{n2(w.ot)}</span> : <span className="text-slate-300">—</span>), sort: (w: Row) => w.ot, className: 'text-right', total: (x: Row[]) => n2(sumBy(x, (w) => w.ot)) },
+      { key: 'short', groupable: false, header: 'Short hrs', cell: (w: Row) => (w.short ? <span className="text-[#B10E1C]">{n2(w.short)}</span> : <span className="text-slate-300">—</span>), sort: (w: Row) => w.short, className: 'text-right', total: (x: Row[]) => n2(sumBy(x, (w) => w.short)) },
+      { key: 'miss', groupable: false, header: 'Miss punch', cell: (w: Row) => (w.miss_ok || w.miss_absent ? <span>{w.miss_ok ? <span className="text-amber-700">{w.miss_ok} ok</span> : null}{w.miss_ok && w.miss_absent ? ' · ' : ''}{w.miss_absent ? <span className="text-[#B10E1C]">{w.miss_absent} absent</span> : null}</span> : <span className="text-slate-300">—</span>), sort: (w: Row) => w.miss_ok + w.miss_absent, className: 'text-right' },
     ] as Column<Row>[] : []),
-    { key: 'rate', header: 'Rate', sort: (w) => w.rate, className: 'text-right', text: (w) => w.rate,
+    { key: 'rate', groupable: false, header: 'Rate', sort: (w) => w.rate, className: 'text-right', text: (w) => w.rate,
       cell: (w) => (
         <span title={w.rate_hist.length ? ['Rate history:', ...w.rate_hist.map((h) => `₹${h.rate}/day from ${fmtDate(h.from)}`), `before: ₹${w.base_rate}/day`].join('\n') : undefined}>
-          ₹{w.rate}/{w.basis === 'hour' ? 'hr' : 'day'}
+          <span className="rounded bg-sky-50 px-1.5 font-semibold text-sky-800">₹{w.rate}/{w.basis === 'hour' ? 'hr' : 'day'}</span>
           {w.rate_hist.length > 0 && <span className="ml-1 rounded bg-sky-50 px-1 text-[10px] text-sky-800">from {fmtDate(w.rate_hist[0].from).slice(0, 5)}</span>}
         </span>
       ) },
-    { key: 'earned', header: 'Earned', cell: (w) => money(w.earned), sort: (w) => w.earned, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.earned)) },
-    { key: 'paid', header: 'Paid', cell: (w) => (w.paid ? <span className="text-[#0E700E]" title={w.last_paid ? `last ${fmtDate(w.last_paid)}` : ''}>{money(w.paid)}</span> : <span className="text-slate-300">—</span>), sort: (w) => w.paid, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.paid)) },
-    { key: 'bal', header: 'Balance', cell: (w) => <b className={w.balance > 0 ? 'text-[#B10E1C]' : 'text-[#0E700E]'}>{money(w.balance)}</b>, sort: (w) => w.balance, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.balance)) },
-    { key: 'due', header: 'Due months', cell: (w) => (w.due_months.length ? <span className="flex gap-1">{w.due_months.map((m) => <span key={m} className="rounded bg-amber-50 px-1.5 text-[11px] text-amber-800">{m}</span>)}</span> : <span className="text-slate-300">—</span>), text: (w) => w.due_months.join(' ') },
+    { key: 'earned', groupable: false, header: 'Earned', cell: (w) => money(w.earned), sort: (w) => w.earned, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.earned)) },
+    { key: 'paid', groupable: false, header: 'Paid', cell: (w) => (w.paid ? <span className="rounded bg-emerald-50 px-1.5 font-semibold text-[#0E700E]" title={w.last_paid ? `last ${fmtDate(w.last_paid)}` : ''}>{money(w.paid)}</span> : <span className="text-slate-300">—</span>), sort: (w) => w.paid, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.paid)) },
+    { key: 'bal', groupable: false, header: 'Balance', cell: (w) => <b className={cx('rounded px-1.5', w.balance > 0 ? 'bg-red-50 text-[#B10E1C]' : 'bg-emerald-50 text-[#0E700E]')}>{money(w.balance)}</b>, sort: (w) => w.balance, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.balance)) },
+    { key: 'due', groupable: false, header: 'Due months', cell: (w) => (w.due_months.length ? <span className="flex gap-1">{w.due_months.map((m) => <span key={m} className="rounded bg-amber-50 px-1.5 text-[11px] text-amber-800">{m}</span>)}</span> : <span className="text-slate-300">—</span>), text: (w) => w.due_months.join(' ') },
     {
-      key: 'pay', header: 'Pay now ₹', className: 'text-right', sort: (w) => pay(w), total: (x) => money(sumBy(x.filter((w) => sel.includes(w.id)), pay)),
+      key: 'pay', groupable: false, header: 'Pay now ₹', className: 'text-right', sort: (w) => pay(w), total: (x) => money(sumBy(x.filter((w) => sel.includes(w.id)), pay)),
       cell: (w) => (
         <input className={cx('input !w-24 !py-0.5 text-right text-xs tabular-nums', sel.includes(w.id) && 'ring-1 ring-brand-300')} inputMode="decimal" placeholder="0" value={amt[w.id] ?? ''} onClick={(e) => e.stopPropagation()}
           onChange={(e) => { const v = e.target.value.replace(/[^0-9.]/g, ''); setAmt((p) => ({ ...p, [w.id]: v })); if (Number(v) > 0 && !sel.includes(w.id)) setSel((p) => [...p, w.id]); }} />
@@ -77,7 +78,7 @@ export default function Depart() {
   ];
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white p-2 shadow-fluent">
         <select className="input !w-auto min-w-[200px] font-semibold" value={agencyId} onChange={(e) => setAgencyId(e.target.value)}>
           <option value="">All Depart agencies</option>
@@ -102,7 +103,7 @@ export default function Depart() {
       ) : (
         <>
           <p className="text-xs text-slate-500">Opens on everything still to pay. Tick workers (or type an amount) → <b>Pay</b>: the popup splits it month by month, oldest month first, and every month's amount can be changed. Search box under each column.</p>
-          <DataTable dense search rows={rows} columns={cols} selected={sel} onSelect={select} initialSort={{ key: 'pin', dir: 'asc' }}
+          <DataTable grid dense search storageKey="depart-pay" rows={rows} columns={cols} selected={sel} onSelect={select} initialSort={{ key: 'pin', dir: 'asc' }} onRefresh={() => q.refetch()} found={(n) => `(${n}) workers found`}
             actions={<button className="btn-primary btn-sm" disabled={!chosen.length} onClick={() => setOpen(true)}><IndianRupee className="h-4 w-4" /> Pay {chosen.length ? `${chosen.length} · ${money(total)}` : ''}</button>} empty={<Empty title={onlyDue ? 'Nothing left to pay' : 'No attendance'} />} />
         </>
       )}

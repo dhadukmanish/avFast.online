@@ -5,6 +5,7 @@ import { dateRange, fmtDate, money, todayIST } from '@afb/shared';
 import { api, qs } from '@/lib/api';
 import { useSiteId } from '@/lib/hooks';
 import { n2 } from '@/lib/payout';
+import { chip, tone } from '@/lib/tones';
 import { downloadCsv } from '@/lib/files';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Empty, Loading, cx } from '@/components/ui';
@@ -51,17 +52,17 @@ export default function DepartRegister() {
         </span>
       ),
     },
-    { key: 'pin', header: 'ID', className: 'text-right', cell: (w) => w.device_pin ?? '', sort: (w) => Number(w.device_pin) || 1e9, text: (w) => w.device_pin ?? '', groupable: false },
+    { key: 'pin', header: 'ID', className: 'text-center', cell: (w) => (w.device_pin ? <span className="inline-block min-w-[2rem] rounded bg-slate-800 px-1.5 text-center text-[11px] font-bold text-white">{w.device_pin}</span> : ''), sort: (w) => Number(w.device_pin) || 1e9, text: (w) => w.device_pin ?? '', groupable: false },
     { key: 'name', header: 'Name', cell: (w) => <span className="font-medium text-slate-900">{w.name} <span className="text-[10px] font-normal text-slate-400">{w.code}</span></span>, sort: (w) => w.name, text: (w) => w.name, groupable: false },
     { key: 'gender', header: 'M/F', className: 'text-center', cell: (w) => (w.gender ? <span className={cx('rounded px-1 text-[10px] font-bold', w.gender === 'female' ? 'bg-pink-50 text-pink-700' : 'bg-sky-50 text-sky-700')}>{w.gender === 'female' ? 'F' : 'M'}</span> : dash), sort: (w) => w.gender ?? '', text: (w) => (w.gender === 'female' ? 'F' : w.gender ? 'M' : '') },
-    { key: 'agency', header: 'Agency', cell: (w) => w.agency_name, sort: (w) => w.agency_name, text: (w) => w.agency_name },
+    { key: 'agency', header: 'Agency', cell: (w) => <span className={cx(chip, tone(w.agency_name))}>{w.agency_name}</span>, sort: (w) => w.agency_name, text: (w) => w.agency_name },
     { key: 'mobile', header: 'Mobile', cell: (w) => w.mobile || dash, text: (w) => w.mobile ?? '', hidden: true, groupable: false },
     { key: 'today', header: 'Today', className: 'text-center', cell: (w) => (w.today ? <span className={cx('rounded px-1.5 py-0.5 text-[10px] font-semibold', w.today.out ? 'bg-slate-100 text-slate-600' : 'bg-emerald-50 text-emerald-700')} title={`IN ${w.today.in}${w.today.out ? ` · OUT ${w.today.out}` : ''}`}>{w.today.out ? `${w.today.in}–${w.today.out}` : `IN ${w.today.in}`}</span> : <span className="text-[10px] text-slate-400">absent</span>), text: (w) => (w.today ? (w.today.out ? 'Out' : 'In') : 'Absent'), sort: (w) => (w.today ? (w.today.out ? 1 : 2) : 0) },
     { key: 'last', header: 'Last punch', cell: (w) => (w.last_punch ? fmtDate(w.last_punch) : dash), sort: (w) => w.last_punch ?? '', text: (w) => (w.last_punch ? fmtDate(w.last_punch) : ''), groupable: false },
-    { key: 'rate', header: 'Rate', className: 'text-right', cell: (w) => <span title={w.rate_hist.length ? w.rate_hist.map((h) => `₹${h.rate} from ${fmtDate(h.from)}`).join('\n') : undefined}>₹{w.rate}/{w.basis === 'hour' ? 'hr' : 'day'}</span>, sort: (w) => w.rate, text: (w) => w.rate },
-    { key: 'present', header: 'Present', className: 'text-right', cell: (w) => w.present, sort: (w) => w.present, total: (x) => sumBy(x, (w) => w.present), groupable: false },
+    { key: 'rate', header: 'Rate', className: 'text-right', cell: (w) => <span className="rounded bg-sky-50 px-1.5 font-semibold text-sky-800" title={w.rate_hist.length ? w.rate_hist.map((h) => `₹${h.rate} from ${fmtDate(h.from)}`).join('\n') : undefined}>₹{w.rate}/{w.basis === 'hour' ? 'hr' : 'day'}</span>, sort: (w) => w.rate, text: (w) => w.rate },
+    { key: 'present', header: 'Present', className: 'text-right', cell: (w) => <b className="text-emerald-800">{w.present}</b>, sort: (w) => w.present, total: (x) => sumBy(x, (w) => w.present), groupable: false },
     { key: 'hours', header: 'Hours', className: 'text-right', cell: (w) => n2(w.hours), sort: (w) => w.hours, total: (x) => n2(sumBy(x, (w) => w.hours)), groupable: false },
-    { key: 'days', header: `Days ÷${dh}`, className: 'text-right font-semibold', cell: (w) => n2(w.days), sort: (w) => w.days, total: (x) => n2(sumBy(x, (w) => w.days)), groupable: false },
+    { key: 'days', header: `Days ÷${dh}`, className: 'text-right', cell: (w) => <span className="rounded bg-brand-50 px-1.5 font-bold text-brand-800">{n2(w.days)}</span>, sort: (w) => w.days, total: (x) => n2(sumBy(x, (w) => w.days)), groupable: false },
     { key: 'ot', header: 'OT hrs', className: 'text-right', cell: (w) => (w.ot ? <span className="text-violet-700">{n2(w.ot)}</span> : dash), sort: (w) => w.ot, total: (x) => n2(sumBy(x, (w) => w.ot)), groupable: false },
     { key: 'short', header: 'Short hrs', className: 'text-right', cell: (w) => (w.short ? <span className="text-[#B10E1C]">{n2(w.short)}</span> : dash), sort: (w) => w.short, total: (x) => n2(sumBy(x, (w) => w.short)), groupable: false, hidden: true },
     { key: 'miss', header: 'Miss punch', className: 'text-right', cell: (w) => (w.miss_ok + w.miss_absent ? <span className="text-amber-700">{w.miss_ok + w.miss_absent}</span> : dash), sort: (w) => w.miss_ok + w.miss_absent, total: (x) => sumBy(x, (w) => w.miss_ok + w.miss_absent), groupable: false },
@@ -82,9 +83,9 @@ export default function DepartRegister() {
       };
     }),
     { key: 'earned', header: 'Earned', className: 'text-right', cell: (w) => money(w.earned), sort: (w) => w.earned, total: (x) => money(sumBy(x, (w) => w.earned)), groupable: false },
-    { key: 'paid', header: 'Paid', className: 'text-right', cell: (w) => (w.paid ? <span className="text-[#0E700E]">{money(w.paid)}</span> : dash), sort: (w) => w.paid, total: (x) => money(sumBy(x, (w) => w.paid)), groupable: false },
+    { key: 'paid', header: 'Paid', className: 'text-right', cell: (w) => (w.paid ? <span className="rounded bg-emerald-50 px-1.5 font-semibold text-[#0E700E]">{money(w.paid)}</span> : dash), sort: (w) => w.paid, total: (x) => money(sumBy(x, (w) => w.paid)), groupable: false },
     { key: 'lastpaid', header: 'Last paid', cell: (w) => (w.last_paid ? fmtDate(w.last_paid) : dash), sort: (w) => w.last_paid ?? '', groupable: false, hidden: true },
-    { key: 'bal', header: 'Remaining', className: 'text-right', cell: (w) => <b className={w.balance > 0 ? 'text-[#B10E1C]' : 'text-[#0E700E]'}>{money(w.balance)}</b>, sort: (w) => w.balance, total: (x) => <span className="text-[#B10E1C]">{money(sumBy(x, (w) => w.balance))}</span>, groupable: false },
+    { key: 'bal', header: 'Remaining', className: 'text-right', cell: (w) => <b className={cx('rounded px-1.5', w.balance > 0 ? 'bg-red-50 text-[#B10E1C]' : 'bg-emerald-50 text-[#0E700E]')}>{money(w.balance)}</b>, sort: (w) => w.balance, total: (x) => <span className="text-[#B10E1C]">{money(sumBy(x, (w) => w.balance))}</span>, groupable: false },
     { key: 'status', header: 'Status', cell: (w) => (w.balance <= 0 ? <span className="rounded bg-emerald-50 px-1.5 text-[11px] font-semibold text-emerald-700">Paid</span> : w.paid > 0 ? <span className="rounded bg-amber-50 px-1.5 text-[11px] font-semibold text-amber-800">Part paid</span> : <span className="rounded bg-red-50 px-1.5 text-[11px] font-semibold text-red-700">Unpaid</span>), text: (w) => (w.balance <= 0 ? 'Paid' : w.paid > 0 ? 'Part paid' : 'Unpaid'), sort: (w) => (w.balance <= 0 ? 2 : w.paid > 0 ? 1 : 0) },
     { key: 'due', header: 'Due months', cell: (w) => (w.due_months.length ? <span className="flex gap-1">{w.due_months.map((m) => <span key={m} className="rounded bg-amber-50 px-1.5 text-[11px] text-amber-800">{m}</span>)}</span> : dash), text: (w) => w.due_months.join(' ') },
   ], [days.join(','), dh, today]);

@@ -195,21 +195,23 @@ function Register({ initialView = 'summary' }: { initialView?: 'summary' | 'grid
     ]);
   };
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-start gap-2 rounded-xl bg-white p-2 shadow-fluent print:hidden">
         <RangePicker r={r} />
         <AgencySelect value={agency} onChange={setAgency} />
-        <SearchBox value={q} onChange={setQ} placeholder="Worker name / ID (comma for many)" className="min-w-[200px] flex-1" />
+        <SearchBox value={q} onChange={setQ} placeholder="Name / ID (comma for many)" className="min-w-[160px] flex-1" />
         <select className="input !w-auto" value={show} onChange={(e) => setShow(e.target.value as any)} title="Which workers"><option value="all">All workers</option><option value="missing">With OUT missing</option><option value="fixed">With corrections</option></select>
         <select className="input !w-auto" value={view} onChange={(e) => setView(e.target.value as 'summary' | 'grid')}><option value="summary">Summary</option><option value="grid">{long ? 'Month grid' : 'Timesheet (IN / OUT)'}</option></select>
         {can('write') && view === 'grid' && !long && <button className={edit ? 'btn-primary' : 'btn-secondary'} onClick={() => { setEdit(!edit); setSel(new Set()); setAnchor(null); }}><MousePointerClick className="h-4 w-4" /> {edit ? 'Done editing' : 'Bulk edit'}</button>}
-        <button className="btn-secondary" onClick={exportCsv}>Export Excel (CSV)</button>
+        <button className="btn-secondary" onClick={exportCsv} title="Export Excel (CSV)">Excel</button>
         <button className="btn-secondary" onClick={() => window.print()}>Print</button>
       </div>
-      <div className="grid grid-cols-3 gap-3">
-        <div className="card p-3"><div className="text-xs text-slate-500">Workers</div><div className="text-lg font-bold">{rows.length}</div></div>
-        <div className="card p-3"><div className="text-xs text-slate-500">Man-days / hours</div><div className="text-lg font-bold">{totals.days} / {fmtHours(totals.hours)}</div></div>
-        {isAdmin && <div className="card p-3"><div className="text-xs text-slate-500">Amount</div><div className="text-lg font-bold">{money(totals.amount)}</div></div>}
+      <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-1 rounded-xl bg-white px-3 py-1.5 text-sm shadow-fluent">
+        <span className="text-slate-600">Workers : <b className="text-slate-900">{rows.length}</b></span>
+        <span className="text-slate-600">Man-days : <b className="text-slate-900">{totals.days}</b></span>
+        <span className="text-slate-600">Hours : <b className="text-slate-900">{fmtHours(totals.hours)}</b></span>
+        {isAdmin && <span className="text-slate-600">Amount : <b className="text-brand-800">{money(totals.amount)}</b></span>}
+        <span className="text-xs text-slate-400">{fmtDate(r.range.from)} – {fmtDate(r.range.to)}</span>
       </div>
       {isLoading ? <Loading /> : !rows.length ? <div className="card"><Empty title="No attendance in this period" /></div> : view === 'grid' && !long ? (
         <div className={full ? 'fixed inset-0 z-40 flex flex-col gap-2 bg-white p-2 sm:p-3' : 'space-y-2'}>

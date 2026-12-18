@@ -1,4 +1,5 @@
 import { dateRange, fmtHours } from '@afb/shared';
+import { useFitHeight } from '@/lib/fit';
 import { fileUrl } from '@/lib/hooks';
 import { cx } from './ui';
 
@@ -29,10 +30,11 @@ export function Timesheet({ rows, from, to, onCell, sel, onPick, onPickRow, onPi
   const editing = !!sel;
   const days = dateRange(from, to);
   const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+  const fit = useFitHeight(16, !scrollClass);
   const dayTotal = (d: string) => rows.reduce((s, r) => s + (r.days.find((x) => x.date === d)?.hours ?? 0), 0);
   const dayCount = (d: string) => rows.filter((r) => r.days.some((x) => x.date === d)).length;
   return (
-    <div className={cx('overflow-auto overscroll-contain rounded-xl border border-line bg-white print:max-h-none print:overflow-visible print:rounded-none print:border-0', scrollClass ?? 'max-h-[calc(100vh-230px)]')}>
+    <div ref={fit.ref} style={scrollClass ? undefined : fit.style} className={cx('overflow-auto overscroll-contain rounded-xl border border-line bg-white print:max-h-none print:overflow-visible print:rounded-none print:border-0', scrollClass ?? (fit.style ? '' : 'max-h-[calc(100vh-230px)]'))}>
       <table className="w-full border-separate border-spacing-0 text-xs print:text-[9px]">
         <thead>
           <tr>
@@ -70,12 +72,19 @@ export function Timesheet({ rows, from, to, onCell, sel, onPick, onPickRow, onPi
                 return (
                   <td key={d} className={cx('border-b border-l border-line p-1 text-center align-middle', d === today && 'bg-brand-50/40', on && '!bg-brand-100 outline outline-2 -outline-offset-2 outline-brand-500')}>
                     {x ? (
-                      <button onClick={click} title={x.overridden ? `Hours set by hand${(x as any).note ? ` — ${(x as any).note}` : ''}` : undefined}
+                      <button onClick={click} title={x.overridden ? `${x.hours ? 'Hours set by hand' : 'Marked absent by hand (machine punches are kept)'}${(x as any).note ? ` — ${(x as any).note}` : ''}${x.first ? ` · machine ${x.first} → ${x.last ?? '?'}` : ''}` : undefined}
                         className={cx('w-full rounded-md px-1 py-1 leading-tight transition hover:brightness-95',
                           x.missingOut ? 'bg-amber-50 text-amber-900 ring-1 ring-amber-200' : 'bg-emerald-50 text-emerald-900 ring-1 ring-emerald-200',
-                          x.overridden && '!bg-brand-50 !text-brand-800 !ring-brand-200')}>
-                        <div className="tabular-nums">{x.overridden && !x.first ? <span className="opacity-70">set by hand</span> : <>{x.first ?? '—'}<span className="opacity-50"> → </span>{x.last ?? (x.missingOut ? '?' : '—')}</>}</div>
-                        <div className="text-[11px] font-bold tabular-nums">{fmtHours(x.hours)}</div>
+                          x.overridden && '!bg-brand-50 !text-brand-800 !ring-brand-200',
+                          x.overridden && !x.hours && '!bg-red-50 !text-red-800 !ring-red-200')}>
+                        {x.overridden && !x.hours ? <>
+                          {/* Marked absent by hand: the machine punches stay saved but do not count. */}
+                          <div className="text-[11px] font-bold">Absent</div>
+                          <div className="text-[10px] opacity-75">(set)</div>
+                        </> : <>
+                          <div className="tabular-nums">{x.overridden && !x.first ? <span className="opacity-70">set by hand</span> : <>{x.first ?? '—'}<span className="opacity-50"> → </span>{x.last ?? (x.missingOut ? '?' : '—')}</>}</div>
+                          <div className="text-[11px] font-bold tabular-nums">{fmtHours(x.hours)}</div>
+                        </>}
                       </button>
                     ) : (
                       <button onClick={click} className="h-9 w-full rounded-md text-slate-300 hover:bg-slate-50">·</button>

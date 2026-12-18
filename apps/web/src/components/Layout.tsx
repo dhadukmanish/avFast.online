@@ -214,7 +214,7 @@ export function AppLayout() {
           </div>
         </header>
         <div className="min-h-[calc(100vh-3rem)] bg-canvas lg:rounded-tl-xl print:bg-white">
-          <main className="mx-auto max-w-[1680px] px-3 pb-28 pt-4 sm:px-5 lg:pb-10 print:max-w-none print:p-0">
+          <main className="mx-auto max-w-[1680px] px-3 pb-28 pt-4 sm:px-5 lg:pb-3 print:max-w-none print:p-0">
             <Outlet />
           </main>
         </div>

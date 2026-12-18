@@ -4,15 +4,13 @@ import { UserPlus, HardHat, Plus, ScanFace, X } from 'lucide-react';
 import { useSave } from '@/lib/api';
 import { useAgencies, useCan, useIsAdmin, useSiteId, useWorkTypes, useWorkers } from '@/lib/hooks';
 import { downloadCsv } from '@/lib/files';
+import { tone } from '@/lib/tones';
 import { Avatar } from '@/components/Timesheet';
 import { DataTable, type Column } from '@/components/DataTable';
 import { DeleteWorkers } from '@/components/DeleteWorkers';
 import { Empty, Field, Loading, Modal, PageHeader, SearchBox, Spinner, cx } from '@/components/ui';
 
 const pinNum = (w: any) => (w.device_pin ? Number(String(w.device_pin).replace(/\D/g, '')) : null);
-// Each agency gets its own soft colour, the same every time.
-const TONES = ['bg-sky-100 text-sky-900', 'bg-emerald-100 text-emerald-900', 'bg-violet-100 text-violet-900', 'bg-amber-100 text-amber-900', 'bg-rose-100 text-rose-900', 'bg-teal-100 text-teal-900', 'bg-indigo-100 text-indigo-900', 'bg-lime-100 text-lime-900', 'bg-orange-100 text-orange-900', 'bg-cyan-100 text-cyan-900', 'bg-fuchsia-100 text-fuchsia-900'];
-const tone = (s: string) => TONES[[...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % TONES.length];
 const POLICE: Record<string, string> = { approved: 'bg-emerald-100 text-emerald-800', pending: 'bg-amber-100 text-amber-800', submitted: 'bg-sky-100 text-sky-800', rejected: 'bg-red-100 text-red-700' };
 
 export default function Workers() {

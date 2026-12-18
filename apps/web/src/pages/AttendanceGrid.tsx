@@ -5,6 +5,7 @@ import { dateRange, fmtDate, fmtHours, todayIST } from '@afb/shared';
 import { api, qs } from '@/lib/api';
 import { useAgencies, useCan, useSiteId } from '@/lib/hooks';
 import { downloadCsv } from '@/lib/files';
+import { chip, tone } from '@/lib/tones';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Empty, Loading, cx } from '@/components/ui';
 import { Avatar } from '@/components/Timesheet';
@@ -89,10 +90,10 @@ export function AttendanceGrid({ onFix }: { onFix: (w: { id: string; name: strin
   const cols: Column<Line>[] = [
     { key: 'date', header: 'Date', cell: (l) => <span className={cx('font-medium', l.date === today && 'text-brand-700')}>{fmtDate(l.date)}</span>, sort: (l) => l.date, text: (l) => fmtDate(l.date) },
     { key: 'wd', header: 'Day', cell: (l) => { const wd = new Date(`${l.date}T00:00:00`).getDay(); return <span className={cx('rounded px-1.5 text-[11px] font-semibold', wd === 0 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600')}>{WD[wd]}</span>; }, text: (l) => WD[new Date(`${l.date}T00:00:00`).getDay()], sort: (l) => new Date(`${l.date}T00:00:00`).getDay() },
-    { key: 'pin', header: 'ID', className: 'text-right', cell: (l) => <b className="tabular-nums">{l.w.device_pin ?? ''}</b>, sort: (l) => Number(l.w.device_pin) || 1e9, text: (l) => l.w.device_pin ?? '', groupable: false },
+    { key: 'pin', header: 'ID', className: 'text-center', cell: (l) => (l.w.device_pin ? <span className="inline-block min-w-[2rem] rounded bg-slate-800 px-1.5 text-center text-[11px] font-bold text-white">{l.w.device_pin}</span> : ''), sort: (l) => Number(l.w.device_pin) || 1e9, text: (l) => l.w.device_pin ?? '', groupable: false },
     { key: 'name', header: 'Worker', cell: (l) => <span className="flex items-center gap-2"><Avatar name={l.w.name} file={l.w.photo_file} size={22} /><span className="font-semibold text-slate-900">{l.w.name}</span><span className="text-[10px] text-slate-400">{l.w.code}</span></span>, sort: (l) => l.w.name, text: (l) => l.w.name },
     { key: 'gender', header: 'M/F', className: 'text-center', cell: (l) => (l.w.gender ? <span className={cx('rounded px-1 text-[10px] font-bold', l.w.gender === 'female' ? 'bg-pink-100 text-pink-800' : 'bg-sky-100 text-sky-800')}>{l.w.gender === 'female' ? 'F' : 'M'}</span> : dash), text: (l) => (l.w.gender === 'female' ? 'F' : l.w.gender ? 'M' : '') },
-    { key: 'agency', header: 'Agency', cell: (l) => l.w.agency_name ?? <span className="text-slate-400">Direct</span>, sort: (l) => l.w.agency_name ?? '', text: (l) => l.w.agency_name ?? 'Direct' },
+    { key: 'agency', header: 'Agency', cell: (l) => <span className={cx(chip, tone(l.w.agency_name))}>{l.w.agency_name ?? 'Direct'}</span>, sort: (l) => l.w.agency_name ?? '', text: (l) => l.w.agency_name ?? 'Direct' },
     { key: 'work', header: 'Work', cell: (l) => l.w.work_type ?? dash, text: (l) => l.w.work_type ?? '', hidden: true },
     { key: 'in', header: 'IN', className: 'text-center', cell: (l) => (l.d?.first ? <span className={cx('rounded px-1.5 py-0.5 font-semibold tabular-nums', isLate(l) ? 'bg-red-100 text-red-800' : 'bg-emerald-50 text-emerald-800')}>{l.d.first}</span> : dash), sort: (l) => minutes(l.d?.first ?? null) ?? '', text: (l) => l.d?.first ?? '', groupable: false },
     { key: 'out', header: 'OUT', className: 'text-center', cell: (l) => (l.d?.last ? <span className="rounded bg-sky-50 px-1.5 py-0.5 font-semibold tabular-nums text-sky-800">{l.d.last}</span> : l.d ? <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">missing</span> : dash), sort: (l) => minutes(l.d?.last ?? null) ?? '', text: (l) => l.d?.last ?? '', groupable: false },
