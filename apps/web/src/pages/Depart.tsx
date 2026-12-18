@@ -140,64 +140,100 @@ function PaySummary({ rows, pay, siteId, dayHours, onClose, onDone }: { rows: Ro
   });
   const paying = lines.filter((l) => v(l) > 0);
   const body = () => ({ from: paying.reduce((m, l) => (l.from < m ? l.from : m), paying[0]?.from ?? current), to: paying.reduce((m, l) => (l.to > m ? l.to : m), paying[0]?.to ?? current), ...f, site_id: siteId, lines: paying.map((l) => ({ worker_id: l.worker.id, amount: v(l), from: l.from, to: l.to })) });
+  const agencies = [...new Set(rows.map((w) => w.agency_name ?? ''))];
+  const oneAgency = agencies.length <= 1;
+  const sum = (ls: Line[], f: (l: Line) => number) => ls.reduce((s, l) => s + f(l), 0);
+  const th = 'px-3 py-2 text-right font-medium';
   return (
     <>
-    <Modal size="lg" open onClose={onClose} title={`Pay ${rows.length} worker(s) — ${money(total)}`} footer={<>
+    <Modal size="xl" open onClose={onClose} title={<span>Pay {rows.length} worker(s) <span className="ml-1 text-base font-normal text-slate-500">{oneAgency ? agencies[0] : `${agencies.length} agencies`}</span></span>} footer={<>
+      <span className="mr-auto self-center text-sm text-slate-600">{paying.length} line(s) · <b className="text-slate-900">{money(total)}</b></span>
       <button className="btn-secondary" onClick={onClose}>Cancel</button>
       <button className="btn-primary" disabled={save.isPending || !(total > 0)} onClick={() => save.mutate({ method: 'post', url: '/api/depart/pay', body: body() })}>{save.isPending && <Spinner />} Save payment {money(total)}</button>
     </>}>
-      <div className="mb-2 flex flex-wrap items-center gap-2 text-sm text-slate-600">
-        <span>{groups.length} month(s)</span>
-        {oldDue > 0 && <span className="rounded bg-amber-50 px-2 py-0.5 text-amber-800">Old months due {money(oldDue)}</span>}
-        <span className="ml-auto flex gap-1.5">
-          {oldDue > 0 && <button className="btn-secondary btn-sm" onClick={() => setAmt((p) => ({ ...p, ...Object.fromEntries(lines.filter((l) => l.old).map((l) => [l.key, String(l.balance)])) }))}>Fill old dues</button>}
-          <button className="btn-secondary btn-sm" onClick={() => setAmt(Object.fromEntries(lines.map((l) => [l.key, String(Math.max(0, l.balance))])))}>Fill all balances</button>
-          <button className="btn-secondary btn-sm" onClick={() => setAtt(true)}><CalendarDays className="h-3.5 w-3.5" /> View attendance</button>
-          <button className="btn-secondary btn-sm" onClick={() => setAmt({})}>Clear</button>
-        </span>
-      </div>
-      <div className="max-h-[50vh] overflow-y-auto rounded-lg border border-line">
-        <table className="w-full text-xs tabular-nums">
-          <thead className="sticky top-0 z-[2] bg-slate-50 text-slate-500"><tr><th className="px-2 py-1 text-left">Worker</th><th className="px-2 py-1 text-left">Agency</th><th className="px-2 py-1 text-right">Earned</th><th className="px-2 py-1 text-right">Paid</th><th className="px-2 py-1 text-right">Balance</th><th className="px-2 py-1 text-right">Pay now ₹</th><th className="px-2 py-1 text-right">Left after</th></tr></thead>
-          {groups.map((g) => {
-            const sub = (f: (l: Line) => number) => money(g.lines.reduce((s, l) => s + f(l), 0));
-            return (
-              <tbody key={g.from}>
-                <tr className={cx('sticky top-[22px] z-[1]', g.old ? 'bg-amber-100' : 'bg-brand-100')}>
-                  <td colSpan={2} className="px-2 py-1.5 text-sm font-bold">
-                    {g.label} {g.old ? <span className="ml-1 rounded bg-amber-200 px-1.5 text-[10px] font-semibold text-amber-900">old due</span> : <span className="ml-1 rounded bg-brand-200 px-1.5 text-[10px] font-semibold text-brand-900">this month</span>}
-                    <span className="ml-2 text-[11px] font-normal text-slate-500">{g.lines.length} worker(s)</span>
-                    <button className="ml-2 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-50" onClick={() => setAmt((p) => ({ ...p, ...Object.fromEntries(g.lines.map((l) => [l.key, String(Math.max(0, l.balance))])) }))}>Fill this month</button>
-                  </td>
-                  <td className="px-2 py-1.5 text-right font-semibold">{sub((l) => l.earned)}</td>
-                  <td className="px-2 py-1.5 text-right font-semibold">{sub((l) => l.paid)}</td>
-                  <td className="px-2 py-1.5 text-right font-semibold">{sub((l) => l.balance)}</td>
-                  <td className="px-2 py-1.5 text-right font-bold">{sub(v)}</td>
-                  <td className="px-2 py-1.5 text-right font-semibold">{sub((l) => l.balance - v(l))}</td>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
+        {/* Left: month-wise lines */}
+        <div className="min-w-0">
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            {oldDue > 0 && <button className="btn-secondary btn-sm" onClick={() => setAmt((p) => ({ ...p, ...Object.fromEntries(lines.filter((l) => l.old).map((l) => [l.key, String(l.balance)])) }))}>Fill old dues</button>}
+            <button className="btn-secondary btn-sm" onClick={() => setAmt(Object.fromEntries(lines.map((l) => [l.key, String(Math.max(0, l.balance))])))}>Fill all balances</button>
+            <button className="btn-secondary btn-sm" onClick={() => setAmt({})}>Clear</button>
+            <button className="btn-secondary btn-sm ml-auto" onClick={() => setAtt(true)}><CalendarDays className="h-3.5 w-3.5" /> View attendance</button>
+          </div>
+          <div className="max-h-[58vh] overflow-auto rounded-lg border border-line">
+            <table className="w-full min-w-[560px] border-separate border-spacing-0 text-sm tabular-nums">
+              <thead className="sticky top-0 z-[3] bg-slate-50 text-xs text-slate-500">
+                <tr>
+                  <th className="border-b border-line px-3 py-2 text-left font-medium">Worker</th>
+                  {!oneAgency && <th className="border-b border-line px-3 py-2 text-left font-medium">Agency</th>}
+                  <th className={cx(th, 'border-b border-line w-24')}>Earned</th>
+                  <th className={cx(th, 'border-b border-line w-20')}>Paid</th>
+                  <th className={cx(th, 'border-b border-line w-24')}>Balance</th>
+                  <th className={cx(th, 'border-b border-line w-32')}>Pay now ₹</th>
+                  <th className={cx(th, 'border-b border-line w-24')}>Left</th>
                 </tr>
-                {g.lines.map((l) => (
-                  <tr key={l.key} className="border-t border-slate-100">
-                    <td className="px-2 py-1">{l.worker.device_pin && <span className="mr-1 text-slate-400">{l.worker.device_pin}</span>}{l.worker.name}</td>
-                    <td className="px-2 py-1 text-slate-500">{l.worker.agency_name}</td>
-                    <td className="px-2 py-1 text-right">{money(l.earned)}</td>
-                    <td className="px-2 py-1 text-right">{l.paid ? money(l.paid) : '—'}</td>
-                    <td className="px-2 py-1 text-right">{money(l.balance)}</td>
-                    <td className="px-2 py-0.5 text-right"><input className="input !w-24 !py-0.5 text-right text-xs tabular-nums" inputMode="decimal" placeholder="0" value={amt[l.key] ?? ''} onChange={(e) => setAmt((p) => ({ ...p, [l.key]: e.target.value.replace(/[^0-9.]/g, '') }))} /></td>
-                    <td className={cx('px-2 py-1 text-right', l.balance - v(l) < 0 && 'text-red-600')}>{money(l.balance - v(l))}</td>
+              </thead>
+              {groups.map((g) => (
+                <tbody key={g.from}>
+                  <tr className={g.old ? 'bg-amber-50' : 'bg-brand-50'}>
+                    <td colSpan={oneAgency ? 1 : 2} className="border-b border-line px-3 py-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-900">{g.label}</span>
+                        <span className={cx('rounded-full px-2 py-0.5 text-[10px] font-semibold', g.old ? 'bg-amber-200 text-amber-900' : 'bg-brand-200 text-brand-900')}>{g.old ? 'old due' : 'this month'}</span>
+                        <span className="text-xs text-slate-500">{g.lines.length} worker(s)</span>
+                        <button className="ml-auto whitespace-nowrap rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50" onClick={() => setAmt((p) => ({ ...p, ...Object.fromEntries(g.lines.map((l) => [l.key, String(Math.max(0, l.balance))])) }))}>Fill month</button>
+                      </div>
+                    </td>
+                    <td className="border-b border-line px-3 py-2 text-right text-xs font-semibold text-slate-600">{money(sum(g.lines, (l) => l.earned))}</td>
+                    <td className="border-b border-line px-3 py-2 text-right text-xs font-semibold text-slate-600">{money(sum(g.lines, (l) => l.paid))}</td>
+                    <td className="border-b border-line px-3 py-2 text-right text-xs font-semibold text-slate-600">{money(sum(g.lines, (l) => l.balance))}</td>
+                    <td className="border-b border-line px-3 py-2 text-right font-bold text-slate-900">{money(sum(g.lines, v))}</td>
+                    <td className="border-b border-line px-3 py-2 text-right text-xs font-semibold text-slate-600">{money(sum(g.lines, (l) => l.balance - v(l)))}</td>
                   </tr>
-                ))}
-              </tbody>
-            );
-          })}
-          <tfoot><tr className="border-t border-line bg-slate-50 font-semibold"><td className="px-2 py-1" colSpan={2}>Total (all months)</td><td className="px-2 py-1 text-right">{money(lines.reduce((s, l) => s + l.earned, 0))}</td><td className="px-2 py-1 text-right">{money(lines.reduce((s, l) => s + l.paid, 0))}</td><td className="px-2 py-1 text-right">{money(lines.reduce((s, l) => s + l.balance, 0))}</td><td className="px-2 py-1 text-right">{money(total)}</td><td className="px-2 py-1 text-right">{money(lines.reduce((s, l) => s + l.balance - v(l), 0))}</td></tr></tfoot>
-        </table>
-      </div>
-      {lines.some((l) => v(l) > l.balance) && <p className="mt-2 text-xs text-red-600">Some amounts are more than the balance (advance). Check before saving.</p>}
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <Field label="Date"><DateInput value={f.pay_date} onChange={(x) => setF({ ...f, pay_date: x })} /></Field>
-        <Field label="Mode"><select className="input" value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}><option value="cash">Cash</option><option value="bank">Bank / NEFT</option><option value="upi">UPI</option><option value="cheque">Cheque</option></select></Field>
-        <Field label="Reference / UTR"><input className="input" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></Field>
-        <Field label="Note"><input className="input" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+                  {g.lines.map((l) => (
+                    <tr key={l.key} className="hover:bg-slate-50">
+                      <td className="border-b border-slate-100 px-3 py-1.5"><span className="inline-block w-8 text-xs text-slate-400">{l.worker.device_pin}</span><span className="font-medium text-slate-800">{l.worker.name}</span></td>
+                      {!oneAgency && <td className="border-b border-slate-100 px-3 py-1.5 text-xs text-slate-500">{l.worker.agency_name}</td>}
+                      <td className="border-b border-slate-100 px-3 py-1.5 text-right">{money(l.earned)}</td>
+                      <td className="border-b border-slate-100 px-3 py-1.5 text-right text-slate-400">{l.paid ? <span className="text-slate-700">{money(l.paid)}</span> : '—'}</td>
+                      <td className="border-b border-slate-100 px-3 py-1.5 text-right">{money(l.balance)}</td>
+                      <td className="border-b border-slate-100 px-2 py-1 text-right"><input className="input !h-8 !w-28 !py-0 text-right text-sm tabular-nums" inputMode="decimal" placeholder="0" value={amt[l.key] ?? ''} onChange={(e) => setAmt((p) => ({ ...p, [l.key]: e.target.value.replace(/[^0-9.]/g, '') }))} /></td>
+                      <td className={cx('border-b border-slate-100 px-3 py-1.5 text-right', l.balance - v(l) < 0 ? 'font-semibold text-red-600' : l.balance - v(l) === 0 ? 'text-emerald-600' : 'text-slate-700')}>{money(l.balance - v(l))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
+              <tfoot className="sticky bottom-0 z-[3]">
+                <tr className="bg-slate-100 font-semibold">
+                  <td colSpan={oneAgency ? 1 : 2} className="border-t border-line px-3 py-2">Total</td>
+                  <td className="border-t border-line px-3 py-2 text-right">{money(sum(lines, (l) => l.earned))}</td>
+                  <td className="border-t border-line px-3 py-2 text-right">{money(sum(lines, (l) => l.paid))}</td>
+                  <td className="border-t border-line px-3 py-2 text-right">{money(sum(lines, (l) => l.balance))}</td>
+                  <td className="border-t border-line px-3 py-2 text-right text-brand-800">{money(total)}</td>
+                  <td className="border-t border-line px-3 py-2 text-right">{money(sum(lines, (l) => l.balance - v(l)))}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          {lines.some((l) => v(l) > l.balance) && <p className="mt-2 text-xs text-red-600">Some amounts are more than the balance (advance). Check before saving.</p>}
+        </div>
+        {/* Right: totals and payment details */}
+        <div className="space-y-3">
+          <div className="rounded-xl bg-slate-900 p-3 text-white">
+            <div className="text-xs text-white/60">Paying now</div>
+            <div className="text-2xl font-bold tabular-nums">{money(total)}</div>
+            <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+              <div><div className="text-white/60">Balance</div><div className="font-semibold tabular-nums">{money(sum(lines, (l) => l.balance))}</div></div>
+              <div><div className="text-white/60">Left after</div><div className="font-semibold tabular-nums">{money(sum(lines, (l) => l.balance - v(l)))}</div></div>
+              <div><div className="text-white/60">Months</div><div className="font-semibold">{groups.length}</div></div>
+              {oldDue > 0 && <div><div className="text-amber-300/80">Old due</div><div className="font-semibold tabular-nums text-amber-300">{money(oldDue)}</div></div>}
+            </div>
+          </div>
+          <Field label="Date"><DateInput value={f.pay_date} onChange={(x) => setF({ ...f, pay_date: x })} /></Field>
+          <Field label="Mode"><select className="input" value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}><option value="cash">Cash</option><option value="bank">Bank / NEFT</option><option value="upi">UPI</option><option value="cheque">Cheque</option></select></Field>
+          <Field label="Reference / UTR"><input className="input" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></Field>
+          <Field label="Note"><input className="input" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+        </div>
       </div>
     </Modal>
       {att && <AttendanceView rows={rows} months={[...new Map(lines.map((l) => [l.from, { from: l.from, to: l.to, label: l.label }])).values()].sort((x, y) => x.from.localeCompare(y.from))} dayHours={dayHours} onClose={() => setAtt(false)} />}
