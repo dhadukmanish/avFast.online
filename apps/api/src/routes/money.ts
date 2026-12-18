@@ -53,6 +53,27 @@ export default async function moneyRoutes(app: FastifyInstance) {
       ${req.query.agency_id ? sql`and x.agency_id = ${req.query.agency_id}` : sql``} ${req.query.worker_id && table !== 'work_bills' ? sql`and x.worker_id = ${req.query.worker_id}` : sql``}
       ${inList('x.site_id', siteScope(req, req.query.site_id))}
       order by ${sql('x.' + dateCol)} desc, x.created_at desc limit 1000`);
+  /** Payment history: every payment with its worker-wise split (Depart pay keeps one line per worker). */
+  app.get('/api/payments/history', async (req: FastifyRequest<{ Querystring: Q & { mode?: string } }>) => {
+    const from = parse(date, req.query.from);
+    const to = parse(date, req.query.to);
+    const pays = await sql`select x.id, to_char(x.pay_date, 'YYYY-MM-DD') as pay_date, to_char(x.period_from, 'YYYY-MM-DD') as period_from, to_char(x.period_to, 'YYYY-MM-DD') as period_to,
+        x.amount::float as amount, x.mode, x.reference, x.note, x.created_at, x.agency_id, x.worker_id,
+        coalesce(a.name, wa.name) as agency_name, a.is_depart, w.name as worker_name, w.device_pin as worker_pin, u.name as by_name
+      from payments x left join agencies a on a.id = x.agency_id left join workers w on w.id = x.worker_id left join agencies wa on wa.id = w.agency_id left join users u on u.id = x.created_by
+      where not x.is_deleted and x.pay_date between ${from} and ${to}
+        ${req.query.agency_id ? sql`and (x.agency_id = ${req.query.agency_id} or w.agency_id = ${req.query.agency_id})` : sql``}
+        ${req.query.mode ? sql`and x.mode = ${req.query.mode}` : sql``}
+        ${inList('x.site_id', siteScope(req, req.query.site_id))}
+      order by x.pay_date desc, x.created_at desc limit 3000`;
+    const ids = pays.map((p) => p.id);
+    const lines = ids.length ? await sql`select l.payment_id, l.worker_id, l.amount::float as amount, w.name, w.device_pin, w.code
+      from payment_lines l join workers w on w.id = l.worker_id where l.payment_id in ${sql(ids)} order by nullif(regexp_replace(w.device_pin, '\D', '', 'g'), '')::int nulls last, w.name` : [];
+    const by = new Map<string, any[]>();
+    for (const l of lines) { const x = by.get(l.payment_id) ?? []; x.push(l); by.set(l.payment_id, x); }
+    return pays.map((p) => ({ ...p, lines: by.get(p.id) ?? [] }));
+  });
+
   list('advances', 'entry_date');
   list('work_bills', 'bill_date');
   list('payments', 'pay_date');

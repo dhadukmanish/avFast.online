@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { BookOpenCheck, UserPlus, Table2, HandCoins, Building2, Calculator, CalendarCheck, ClipboardList, ChevronDown, ChevronsLeft, ChevronsRight, Cpu, FileText, HardHat, Home, IndianRupee, KeyRound, LayoutGrid, LogOut, Menu, ScanFace, Settings2, Shield, UserCog, Users, Wallet, X } from 'lucide-react';
+import { BookOpenCheck, UserPlus, Table2, HandCoins, Building2, Calculator, CalendarCheck, ClipboardList, ChevronDown, ChevronsLeft, ChevronsRight, Cpu, FileText, HardHat, History, Home, IndianRupee, KeyRound, LayoutGrid, LogOut, Menu, ScanFace, Settings2, Shield, UserCog, Users, Wallet, X } from 'lucide-react';
 import { ROLE_NAMES } from '@afb/shared';
 import { useAuth, useSite } from '@/lib/store';
 import { api, queryClient } from '@/lib/api';
@@ -29,6 +29,7 @@ export const NAV: { section: string; items: Item[] }[] = [
       { to: '/depart', label: 'Depart pay', icon: <HandCoins className="h-4 w-4" />, admin: true },
       { to: '/payouts', label: 'Payouts', icon: <IndianRupee className="h-4 w-4" />, admin: true },
       { to: '/ledger', label: 'Advances / Bills / Paid', icon: <Wallet className="h-4 w-4" />, admin: true },
+      { to: '/payment-history', label: 'Payment history', icon: <History className="h-4 w-4" />, admin: true },
     ],
   },
   {
@@ -49,7 +50,7 @@ export const NAV: { section: string; items: Item[] }[] = [
 ];
 const TITLES: [RegExp, string][] = [
   [/^\/$/, 'Dashboard'], [/^\/punch/, 'Face attendance'], [/^\/attendance/, 'Attendance'], [/^\/board/, 'Agency board'], [/^\/diary/, 'Site diary'], [/^\/timesheet/, 'Timesheet'], [/^\/hisab/, 'Agency hisab'], [/^\/depart/, 'Depart pay'], [/^\/workers\/new/, 'New worker'], [/^\/workers\/spot/, 'Spot registration'], [/^\/workers\/[^/]+\/edit/, 'Edit worker'],
-  [/^\/workers\/./, 'Worker'], [/^\/workers/, 'Workers'], [/^\/police/, 'Police verification'], [/^\/payouts\/statement/, 'Statement'], [/^\/payouts/, 'Payouts'], [/^\/ledger/, 'Advances / Bills / Paid'],
+  [/^\/workers\/./, 'Worker'], [/^\/workers/, 'Workers'], [/^\/police/, 'Police verification'], [/^\/payouts\/statement/, 'Statement'], [/^\/payouts/, 'Payouts'], [/^\/ledger/, 'Advances / Bills / Paid'], [/^\/payment-history/, 'Payment history'],
   [/^\/agencies/, 'Agencies'], [/^\/sites/, 'Sites'], [/^\/masters/, 'Masters'], [/^\/devices/, 'Devices'], [/^\/users/, 'Users'], [/^\/settings/, 'Settings'], [/^\/account/, 'Account'],
 ];
 

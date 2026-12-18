@@ -15,6 +15,7 @@ import Attendance, { TimesheetPage } from '@/pages/Attendance';
 import Punch from '@/pages/Punch';
 import Payouts, { Statement } from '@/pages/Payouts';
 import Ledger from '@/pages/Ledger';
+import PaymentHistory from '@/pages/PaymentHistory';
 import Hisab from '@/pages/Hisab';
 import Diary from '@/pages/Diary';
 import Depart from '@/pages/Depart';
@@ -62,6 +63,7 @@ export default function App() {
           <Route path="payouts" element={<AdminOnly><Payouts /></AdminOnly>} />
           <Route path="payouts/statement" element={<AdminOnly><Statement /></AdminOnly>} />
           <Route path="ledger" element={<AdminOnly><Ledger /></AdminOnly>} />
+          <Route path="payment-history" element={<AdminOnly><PaymentHistory /></AdminOnly>} />
           <Route path="hisab" element={<AdminOnly><Hisab /></AdminOnly>} />
           <Route path="diary" element={<Diary />} />
           <Route path="timesheet" element={<TimesheetPage />} />
