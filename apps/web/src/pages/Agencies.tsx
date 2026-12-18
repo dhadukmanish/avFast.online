@@ -31,7 +31,7 @@ export default function Agencies() {
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{a.name} {a.contract_type === 'lumpsum' && <Badge className="!bg-amber-50 !text-amber-800">Lumpsum</Badge>}</div>
                 <div className="truncate text-xs text-slate-500">{[a.contact_person, a.mobile, a.work_types.map((t) => t.name).join(', '), a.license_no ? `Licence ${a.license_no}` : 'no licence no.'].filter(Boolean).join(' · ')}</div>
-                <div className="mt-0.5 flex flex-wrap gap-1">{(a as any).is_depart && <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[11px] font-semibold text-violet-800">Depart · {(a as any).depart_pay === 'person' ? 'pay per person' : 'pay to agency'}</span>}{(a as any).rates?.length ? (a as any).rates.map((r: any) => <span key={r.id} className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-800">{basisShort(r.basis)}: {r.name} ₹{num(r.rate)}/{r.unit}</span>) : <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800">No payout setting</span>}</div>
+                <div className="mt-0.5 flex flex-wrap gap-1">{(a as any).is_depart && <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[11px] font-semibold text-violet-800">Depart · {(a as any).depart_pay === 'person' ? 'pay per person' : 'pay to agency'}</span>}{(a as any).is_depart ? null : (a as any).rates?.length ? (a as any).rates.map((r: any) => <span key={r.id} className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-800">{basisShort(r.basis)}: {r.name} ₹{num(r.rate)}/{r.unit}</span>) : <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800">No payout setting</span>}</div>
               </div>
               <Link to={`/workers`} className="text-xs text-slate-500">{a.workers} workers</Link>
               {isAdmin && <button className="btn-ghost btn-sm" onClick={() => open(a)} aria-label="Edit"><Pencil className="h-4 w-4" /></button>}
@@ -61,7 +61,8 @@ export function AgencyForm({ value, onClose }: { value: typeof AGENCY_BLANK & { 
     setBusy(true);
     try {
       const r: any = id ? await api.put(`/api/agencies/${id}`, body) : await api.post('/api/agencies', body);
-      await api.put(`/api/agencies/${r.id ?? id}/rates`, { rates: rates.filter((x) => x.name.trim()).map((x) => ({ ...x, rate: Number(x.rate) || 0, total_qty: x.total_qty === '' || x.total_qty == null ? null : Number(x.total_qty) })) });
+      // Depart agencies are set up in Depart pay (rates, rules): their payout lines are left as they are.
+      if (!f.is_depart) await api.put(`/api/agencies/${r.id ?? id}/rates`, { rates: rates.filter((x) => x.name.trim()).map((x) => ({ ...x, rate: Number(x.rate) || 0, total_qty: x.total_qty === '' || x.total_qty == null ? null : Number(x.total_qty) })) });
       qc.invalidateQueries({ queryKey: ['agencies'] });
       toast.success('Saved');
       onClose();
@@ -113,6 +114,11 @@ export function AgencyForm({ value, onClose }: { value: typeof AGENCY_BLANK & { 
           <Field label="IFSC"><input className="input" value={f.ifsc_code} onChange={set('ifsc_code')} /></Field>
         </div>
         <Switch checked={f.is_active} onChange={(v) => setF((p) => ({ ...p, is_active: v }))} label="Active" />
+        {f.is_depart ? (
+          <div className="rounded-xl border border-violet-200 bg-violet-50/50 p-3 text-sm text-violet-900 sm:col-span-2">
+            <b>Depart agency:</b> rate per person, rate from a date and attendance rules are set in <b>Money → Depart pay</b> (⚙️ Rules / Set rate).
+          </div>
+        ) : (
         <div className="rounded-xl border border-brand-200 bg-brand-50/40 p-3 sm:col-span-2">
           <div className="mb-1 font-semibold">Payout setting — how this agency is paid</div>
           <p className="mb-2 text-xs text-slate-500">Each line = quantity × rate. Add one or more lines (e.g. flooring per sq ft + helpers per day). The supervisor fills these in the Site diary. With a payout setting the agency is paid for <b>all</b> its workers (their own "Paid to" is ignored).</p>
@@ -140,6 +146,7 @@ export function AgencyForm({ value, onClose }: { value: typeof AGENCY_BLANK & { 
           <datalist id="units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
           <div className="flex flex-wrap gap-1.5">{BASES.map((b) => <button type="button" key={b.value} className="btn-secondary btn-sm" title={b.hint} onClick={() => addRate(b.value)}><Plus className="h-3.5 w-3.5" /> {b.short}</button>)}</div>
         </div>
+        )}
       </div>
     </Modal>
   );
