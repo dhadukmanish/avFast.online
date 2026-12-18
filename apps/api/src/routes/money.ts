@@ -4,7 +4,7 @@ import { inList, sql } from '../db';
 import { parse } from '../lib/validate';
 import { assertSite, requireAdmin, siteScope } from '../lib/auth';
 import { badRequest, notFound } from '../lib/errors';
-import { clean } from '../lib/util';
+import { clean, logActivity } from '../lib/util';
 import { computeRange, payoutSummary } from '../services/compute';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -59,8 +59,8 @@ export default async function moneyRoutes(app: FastifyInstance) {
     const to = parse(date, req.query.to);
     const pays = await sql`select x.id, to_char(x.pay_date, 'YYYY-MM-DD') as pay_date, to_char(x.period_from, 'YYYY-MM-DD') as period_from, to_char(x.period_to, 'YYYY-MM-DD') as period_to,
         x.amount::float as amount, x.mode, x.reference, x.note, x.created_at, x.agency_id, x.worker_id,
-        coalesce(a.name, wa.name) as agency_name, a.is_depart, w.name as worker_name, w.device_pin as worker_pin, u.name as by_name
-      from payments x left join agencies a on a.id = x.agency_id left join workers w on w.id = x.worker_id left join agencies wa on wa.id = w.agency_id left join users u on u.id = x.created_by
+        coalesce(a.name, wa.name) as agency_name, a.is_depart, w.name as worker_name, w.device_pin as worker_pin, u.name as by_name, x.edited_at, eu.name as edited_by_name
+      from payments x left join agencies a on a.id = x.agency_id left join workers w on w.id = x.worker_id left join agencies wa on wa.id = w.agency_id left join users u on u.id = x.created_by left join users eu on eu.id = x.edited_by
       where not x.is_deleted and x.pay_date between ${from} and ${to}
         ${req.query.agency_id ? sql`and (x.agency_id = ${req.query.agency_id} or w.agency_id = ${req.query.agency_id})` : sql``}
         ${req.query.mode ? sql`and x.mode = ${req.query.mode}` : sql``}
@@ -72,6 +72,38 @@ export default async function moneyRoutes(app: FastifyInstance) {
     const by = new Map<string, any[]>();
     for (const l of lines) { const x = by.get(l.payment_id) ?? []; x.push(l); by.set(l.payment_id, x); }
     return pays.map((p) => ({ ...p, lines: by.get(p.id) ?? [] }));
+  });
+
+  /** Correct a payment: date / mode / reference / note, and the amount — or, for a split payment, each worker's amount (0 = remove). */
+  app.put('/api/payments/:id', async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    const b = parse(z.object({
+      pay_date: date, mode: z.string().max(30), reference: z.string().max(100).nullable().optional(), note: z.string().max(300).nullable().optional(),
+      amount: z.coerce.number().positive().optional(),
+      lines: z.array(z.object({ worker_id: z.string().uuid(), amount: z.coerce.number().min(0) })).optional(),
+    }), req.body);
+    const [p] = await sql`select * from payments where id = ${req.params.id} and not is_deleted`;
+    if (!p) throw notFound('Payment not found');
+    const old = await sql`select worker_id, amount::float as amount from payment_lines where payment_id = ${p.id}`;
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    let amount = r2(Number(p.amount));
+    let keep: { worker_id: string; amount: number }[] | null = null;
+    if (old.length) {
+      if (!b.lines) throw badRequest('Give the amount of each worker');
+      const known = new Set(old.map((l) => l.worker_id as string));
+      if (b.lines.some((l) => !known.has(l.worker_id))) throw badRequest('Only workers already in this payment can be changed');
+      keep = b.lines.filter((l) => l.amount > 0).map((l) => ({ worker_id: l.worker_id, amount: r2(l.amount) }));
+      if (!keep.length) throw badRequest('Nothing left in this payment — delete it instead');
+      amount = r2(keep.reduce((s, l) => s + l.amount, 0));
+    } else if (b.amount) amount = r2(b.amount);
+    await sql.begin(async (tx) => {
+      await tx`update payments set pay_date = ${b.pay_date}, mode = ${b.mode}, reference = ${b.reference ?? null}, note = ${b.note ?? null}, amount = ${amount}, edited_at = now(), edited_by = ${req.auth.id ?? null} where id = ${p.id}`;
+      if (keep) {
+        await tx`delete from payment_lines where payment_id = ${p.id}`;
+        for (const l of keep) await tx`insert into payment_lines ${tx({ payment_id: p.id, worker_id: l.worker_id, amount: l.amount })}`;
+      }
+    });
+    await logActivity(req.auth.id ?? null, 'payment.edit', `${p.id}: ${Number(p.amount)} → ${amount}, date ${b.pay_date}`);
+    return { message: `Payment saved: ${amount.toFixed(2)}`, amount };
   });
 
   list('advances', 'entry_date');

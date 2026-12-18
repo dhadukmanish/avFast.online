@@ -1,18 +1,19 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Printer, Trash2 } from 'lucide-react';
+import { Download, Pencil, Printer, Trash2 } from 'lucide-react';
 import { fmtDate, money } from '@afb/shared';
 import { api, qs, useSave } from '@/lib/api';
 import { useAgencies, useSiteId } from '@/lib/hooks';
 import { downloadCsv } from '@/lib/files';
 import { RangePicker, useRange } from '@/components/RangePicker';
 import { DataTable, type Column } from '@/components/DataTable';
-import { Empty, Loading, Modal, SearchBox, Spinner, Tabs, cx } from '@/components/ui';
+import { DateInput } from '@/components/DateInput';
+import { Empty, Field, Loading, Modal, SearchBox, Spinner, Tabs, cx } from '@/components/ui';
 
 type Line = { payment_id: string; worker_id: string; amount: number; name: string; device_pin: string | null; code: string | null };
 type Pay = {
   id: string; pay_date: string; period_from: string | null; period_to: string | null; amount: number; mode: string; reference: string | null; note: string | null;
-  agency_id: string | null; worker_id: string | null; agency_name: string | null; is_depart: boolean | null; worker_name: string | null; worker_pin: string | null; by_name: string | null; lines: Line[];
+  agency_id: string | null; worker_id: string | null; agency_name: string | null; is_depart: boolean | null; worker_name: string | null; worker_pin: string | null; by_name: string | null; edited_at: string | null; edited_by_name: string | null; lines: Line[];
 };
 type WRow = { id: string; pay: Pay; worker: string; pin: string | null; agency: string; amount: number };
 type TRow = { id: string; worker: string; pin: string | null; agency: string; count: number; amount: number; last: string; months: string[] };
@@ -135,32 +136,96 @@ function ModeChip({ m }: { m: string }) {
   return <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', tone)}>{modeName(m)}</span>;
 }
 
-/** One payment: details and worker-wise split; delete a wrong entry (balances go back). */
+/** One payment: details and worker-wise split; correct it (Edit) or delete a wrong entry (balances go back). */
 function PaymentView({ p, onClose }: { p: Pay; onClose: () => void }) {
-  const save = useSave({ invalidate: ['payments', 'depart', 'payouts', 'khata', 'khata-summary', 'hisab'], success: 'Payment deleted', onSuccess: onClose });
+  const inv = ['payments', 'depart', 'payouts', 'khata', 'khata-summary', 'hisab'];
+  const del = useSave({ invalidate: inv, success: 'Payment deleted', onSuccess: onClose });
+  const save = useSave({ invalidate: inv, onSuccess: (r: any) => { alert(r.message); onClose(); } });
+  const [edit, setEdit] = useState(false);
+  const [f, setF] = useState({ pay_date: p.pay_date, mode: p.mode, reference: p.reference ?? '', note: p.note ?? '', amount: String(p.amount) });
+  const [amt, setAmt] = useState<Record<string, string>>(() => Object.fromEntries(p.lines.map((l) => [l.worker_id, String(l.amount)])));
+  const split = p.lines.length > 0;
+  const v = (id: string) => Number(amt[id]) || 0;
+  const newTotal = split ? sum(p.lines, (l) => v(l.worker_id)) : Number(f.amount) || 0;
+  const changed = p.lines.filter((l) => v(l.worker_id) !== l.amount).length;
+  const removed = p.lines.filter((l) => v(l.worker_id) === 0).length;
+  const go = () => {
+    if (!(newTotal > 0)) return alert('Amount must be more than 0. To remove the whole payment use Delete.');
+    if (!confirm(`Save changes?\n\nOld: ${money(p.amount)}  →  New: ${money(newTotal)}${removed ? `\n${removed} worker(s) removed from this payment` : ''}`)) return;
+    save.mutate({ method: 'put', url: `/api/payments/${p.id}`, body: { ...f, amount: split ? undefined : Number(f.amount), lines: split ? p.lines.map((l) => ({ worker_id: l.worker_id, amount: v(l.worker_id) })) : undefined } });
+  };
   return (
-    <Modal open onClose={onClose} size="lg" title={<span>{money(p.amount)} <span className="text-base font-normal text-slate-500">· {fmtDate(p.pay_date)}</span></span>} footer={<>
-      <button className="btn-ghost mr-auto text-red-600" disabled={save.isPending} onClick={() => confirm(`Delete this payment of ${money(p.amount)}${p.lines.length ? ` (${p.lines.length} workers)` : ''}?\n\nTheir balance will show as unpaid again.`) && save.mutate({ method: 'del', url: `/api/payments/${p.id}` })}>{save.isPending ? <Spinner /> : <Trash2 className="h-4 w-4" />} Delete payment</button>
+    <Modal open onClose={onClose} size="xl" title={<span>{edit ? 'Edit payment' : money(p.amount)} <span className="text-base font-normal text-slate-500">· {p.worker_name ?? p.agency_name} · {fmtDate(p.pay_date)}</span></span>} footer={edit ? <>
+      <span className="mr-auto self-center text-sm text-slate-600">Old {money(p.amount)} → New <b className={cx(newTotal !== p.amount && 'text-brand-700')}>{money(newTotal)}</b>{changed ? ` · ${changed} changed` : ''}</span>
+      <button className="btn-secondary" onClick={() => setEdit(false)}>Cancel</button>
+      <button className="btn-primary" disabled={save.isPending} onClick={go}>{save.isPending && <Spinner />} Save changes</button>
+    </> : <>
+      <button className="btn-ghost mr-auto text-red-600" disabled={del.isPending} onClick={() => confirm(`Delete this payment of ${money(p.amount)}${split ? ` (${p.lines.length} workers)` : ''}?\n\nTheir balance will show as unpaid again.`) && del.mutate({ method: 'del', url: `/api/payments/${p.id}` })}>{del.isPending ? <Spinner /> : <Trash2 className="h-4 w-4" />} Delete payment</button>
       <button className="btn-secondary" onClick={onClose}>Close</button>
+      <button className="btn-primary" onClick={() => setEdit(true)}><Pencil className="h-4 w-4" /> Edit</button>
     </>}>
-      <div className="mb-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm sm:grid-cols-3">
-        <Info k="Paid to" v={p.worker_name ?? p.agency_name ?? ''} />
-        <Info k="Agency" v={p.worker_name ? (p.agency_name ?? 'Direct') : p.is_depart ? 'Depart pay' : 'Agency'} />
-        <Info k="For month" v={forText(p) || '—'} />
-        <Info k="Mode" v={modeName(p.mode)} />
-        <Info k="Reference" v={p.reference || '—'} />
-        <Info k="Entered by" v={p.by_name || '—'} />
-        {p.note && <div className="col-span-full"><Info k="Note" v={p.note} /></div>}
-      </div>
-      {p.lines.length > 0 && (
-        <div className="max-h-[50vh] overflow-auto rounded-lg border border-line">
-          <table className="w-full text-sm tabular-nums">
-            <thead className="sticky top-0 bg-slate-50 text-xs text-slate-500"><tr><th className="px-3 py-2 text-right font-medium">ID</th><th className="px-3 py-2 text-left font-medium">Worker</th><th className="px-3 py-2 text-right font-medium">Amount</th></tr></thead>
-            <tbody>{p.lines.map((l) => <tr key={l.worker_id} className="border-t border-slate-100"><td className="w-14 px-3 py-1.5 text-right text-slate-400">{l.device_pin}</td><td className="px-3 py-1.5 font-medium text-slate-800">{l.name}</td><td className="px-3 py-1.5 text-right">{money(l.amount)}</td></tr>)}</tbody>
-            <tfoot><tr className="border-t border-line bg-slate-50 font-semibold"><td /><td className="px-3 py-2">{p.lines.length} worker(s)</td><td className="px-3 py-2 text-right">{money(sum(p.lines, (l) => l.amount))}</td></tr></tfoot>
-          </table>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="min-w-0">
+          {split ? (
+            <div className="max-h-[60vh] overflow-auto rounded-lg border border-line">
+              <table className="w-full border-separate border-spacing-0 text-sm tabular-nums">
+                <thead className="sticky top-0 z-[1] bg-slate-50 text-xs text-slate-500"><tr>
+                  <th className="w-14 border-b border-line px-3 py-2 text-right font-medium">ID</th><th className="border-b border-line px-3 py-2 text-left font-medium">Worker</th>
+                  <th className="w-32 border-b border-line px-3 py-2 text-right font-medium">{edit ? 'Was' : 'Amount'}</th>
+                  {edit && <><th className="w-36 border-b border-line px-3 py-2 text-right font-medium">New amount ₹</th><th className="w-10 border-b border-line" /></>}
+                </tr></thead>
+                <tbody>{p.lines.map((l) => {
+                  const gone = edit && v(l.worker_id) === 0;
+                  const diff = edit && v(l.worker_id) !== l.amount;
+                  return (
+                    <tr key={l.worker_id} className={cx(gone ? 'bg-red-50/60' : diff ? 'bg-amber-50/60' : 'hover:bg-slate-50')}>
+                      <td className="border-b border-slate-100 px-3 py-1.5 text-right text-slate-400">{l.device_pin}</td>
+                      <td className={cx('border-b border-slate-100 px-3 py-1.5 font-medium', gone ? 'text-red-600 line-through' : 'text-slate-800')}>{l.name}</td>
+                      <td className={cx('border-b border-slate-100 px-3 py-1.5 text-right', diff && 'text-slate-400 line-through')}>{money(l.amount)}</td>
+                      {edit && <>
+                        <td className="border-b border-slate-100 px-2 py-1 text-right"><input className="input !h-8 !w-32 !py-0 text-right tabular-nums" inputMode="decimal" value={amt[l.worker_id] ?? ''} onChange={(e) => setAmt((x) => ({ ...x, [l.worker_id]: e.target.value.replace(/[^0-9.]/g, '') }))} /></td>
+                        <td className="border-b border-slate-100 px-1 text-center">{gone
+                          ? <button className="text-xs font-semibold text-brand-700" title="Put back" onClick={() => setAmt((x) => ({ ...x, [l.worker_id]: String(l.amount) }))}>Undo</button>
+                          : <button className="rounded p-1 text-red-500 hover:bg-red-50" title="Remove this worker from the payment" onClick={() => setAmt((x) => ({ ...x, [l.worker_id]: '0' }))}><Trash2 className="h-4 w-4" /></button>}</td>
+                      </>}
+                    </tr>
+                  );
+                })}</tbody>
+                <tfoot className="sticky bottom-0"><tr className="bg-slate-100 font-semibold">
+                  <td className="border-t border-line" /><td className="border-t border-line px-3 py-2">{p.lines.length - removed} worker(s)</td>
+                  <td className="border-t border-line px-3 py-2 text-right">{money(sum(p.lines, (l) => l.amount))}</td>
+                  {edit && <><td className="border-t border-line px-3 py-2 text-right text-brand-800">{money(newTotal)}</td><td className="border-t border-line" /></>}
+                </tr></tfoot>
+              </table>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-line p-4">
+              {edit ? <Field label="Amount ₹"><input className="input text-right text-lg font-semibold tabular-nums" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^0-9.]/g, '') })} /></Field>
+                : <div className="text-sm text-slate-500">Paid to <b className="text-slate-800">{p.worker_name ?? p.agency_name}</b>: <b className="text-lg text-slate-900">{money(p.amount)}</b></div>}
+            </div>
+          )}
+          {edit && split && <p className="mt-2 text-xs text-slate-500">Change a worker's amount, or 🗑 to take him out of this payment (his balance shows as unpaid again). Total is worked out from the lines.</p>}
         </div>
-      )}
+        <div className="space-y-3 text-sm">
+          {edit ? <>
+            <Field label="Date"><DateInput value={f.pay_date} onChange={(x) => setF({ ...f, pay_date: x })} /></Field>
+            <Field label="Mode"><select className="input" value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}>{Object.entries(MODES).map(([k, x]) => <option key={k} value={k}>{x}</option>)}</select></Field>
+            <Field label="Reference / UTR"><input className="input" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></Field>
+            <Field label="Note"><input className="input" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+            <Info k="For month" v={forText(p) || '—'} />
+          </> : <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-lg bg-slate-50 p-3">
+            <Info k="Paid to" v={p.worker_name ?? p.agency_name ?? ''} />
+            <Info k="Agency" v={p.worker_name ? (p.agency_name ?? 'Direct') : p.is_depart ? 'Depart pay' : 'Agency'} />
+            <Info k="Date" v={fmtDate(p.pay_date)} />
+            <Info k="For month" v={forText(p) || '—'} />
+            <Info k="Mode" v={modeName(p.mode)} />
+            <Info k="Reference" v={p.reference || '—'} />
+            <Info k="Entered by" v={p.by_name || '—'} />
+            {p.edited_at && <Info k="Last edited" v={`${p.edited_by_name ?? ''} ${new Date(p.edited_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}`} />}
+            {p.note && <div className="col-span-2"><Info k="Note" v={p.note} /></div>}
+          </div>}
+        </div>
+      </div>
     </Modal>
   );
 }

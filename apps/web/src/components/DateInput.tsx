@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { DayPicker, type DateRange } from 'react-day-picker';
 import { gu } from 'date-fns/locale';
 import 'react-day-picker/style.css';
@@ -24,7 +25,8 @@ function usePopover() {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const h = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
+    // The calendar is drawn outside the box (over everything), so clicks inside it must not close it.
+    const h = (e: MouseEvent) => { const t = e.target as HTMLElement; if (box.current && !box.current.contains(t) && !t.closest?.('[data-date-pop]')) setOpen(false); };
     const k = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     document.addEventListener('mousedown', h);
     document.addEventListener('keydown', k);
@@ -38,12 +40,30 @@ function usePopover() {
 
 const pickerClass = 'rdp-afb';
 
-function Sheet({ open, onClose, children, title }: { open: boolean; onClose: () => void; children: React.ReactNode; title: string }) {
+/**
+ * Phone: bottom sheet. Tablet / desktop: a floating calendar placed under (or above) the field, drawn over the page,
+ * so it never makes a popup or a table scroll.
+ */
+function Sheet({ open, onClose, children, title, anchor }: { open: boolean; onClose: () => void; children: React.ReactNode; title: string; anchor: RefObject<HTMLDivElement> }) {
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const r = anchor.current?.getBoundingClientRect();
+      if (!r) return;
+      const h = 380, w = 320;
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+      setPos(window.innerHeight - r.bottom < h && r.top > window.innerHeight - r.bottom ? { left, bottom: window.innerHeight - r.top + 4 } : { left, top: r.bottom + 4 });
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
+  }, [open, anchor]);
   if (!open) return null;
-  return (
-    <>
-      {/* phone: bottom sheet */}
-      <div className="fixed inset-0 z-50 sm:hidden">
+  return createPortal(
+    <div data-date-pop="">
+      <div className="fixed inset-0 z-[60] sm:hidden">
         <div className="absolute inset-0 bg-slate-900/40" onClick={onClose} />
         <div className="absolute inset-x-0 bottom-0 rounded-t-xl bg-white p-3 pb-6 shadow-fluent28">
           <div className="mb-1 flex items-center justify-between px-1">
@@ -55,9 +75,9 @@ function Sheet({ open, onClose, children, title }: { open: boolean; onClose: () 
           <div className="flex justify-center">{children}</div>
         </div>
       </div>
-      {/* tablet / desktop: dropdown */}
-      <div className="absolute left-0 top-full z-40 mt-1 hidden rounded-lg border border-line bg-white p-2 shadow-fluent28 sm:block">{children}</div>
-    </>
+      {pos && <div className="fixed z-[60] hidden rounded-lg border border-line bg-white p-2 shadow-fluent28 sm:block" style={pos}>{children}</div>}
+    </div>,
+    document.body,
   );
 }
 
@@ -119,7 +139,7 @@ export function DateInput({
       <button type="button" className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-brand-700" onClick={() => setOpen(!open)} aria-label="કેલેન્ડર ખોલો">
         <CalendarDays className="h-5 w-5" />
       </button>
-      <Sheet open={open} onClose={() => setOpen(false)} title="તારીખ પસંદ કરો">
+      <Sheet open={open} anchor={box} onClose={() => setOpen(false)} title="તારીખ પસંદ કરો">
         <DayPicker
           className={pickerClass}
           mode="single"
@@ -179,7 +199,7 @@ export function DateRangeInput({
           કેલેન્ડરમાંથી પસંદ કરો
         </button>
       </div>
-      <Sheet open={open} onClose={() => setOpen(false)} title="તારીખથી – સુધી પસંદ કરો">
+      <Sheet open={open} anchor={box} onClose={() => setOpen(false)} title="તારીખથી – સુધી પસંદ કરો">
         <DayPicker
           className={pickerClass}
           mode="range"
