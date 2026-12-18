@@ -133,7 +133,7 @@ export default function SpotRegister() {
         <div className="border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500">Enter = next box · a new row appears as you type (same M/F as the row above) · paste many lines from Excel / WhatsApp at once (an F or Female in the line marks Female).</div>
       </div>
 
-      <div className="fixed inset-x-0 bottom-16 z-10 flex justify-center px-3 lg:bottom-4 lg:pl-60">
+      <div className="fixed inset-x-0 bottom-16 z-10 flex justify-center px-3 lg:bottom-4 lg:pl-[var(--sbw,15rem)]">
         <div className="flex w-full max-w-3xl flex-wrap items-center gap-2 rounded-2xl bg-white p-2 shadow-xl ring-1 ring-line">
           <span className="px-1 text-sm font-semibold">{filled.length} worker(s){agency ? ` · ${agency.name}` : ''}</span>
           <button className="btn-secondary ml-auto" disabled={save.isPending || !filled.length || !agencyId || !siteId || hardError} onClick={() => submit(false)}><Save className="h-4 w-4" /> Save</button>

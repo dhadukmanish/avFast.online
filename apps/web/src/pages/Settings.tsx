@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, errText, useSave } from '@/lib/api';
 import { toast, useAuth } from '@/lib/store';
-import { Field, Loading, PageHeader, Spinner } from '@/components/ui';
+import { Field, Loading, PageHeader, Spinner, cx } from '@/components/ui';
+import { ALWAYS_SHOWN, NAV } from '@/components/Layout';
 
 export default function Settings() {
   const { data } = useQuery({ queryKey: ['settings'], queryFn: () => api.get<Record<string, any>>('/api/settings') });
@@ -19,6 +20,7 @@ export default function Settings() {
     <div className="mx-auto max-w-2xl space-y-4">
       <PageHeader title="Settings" />
       <SiteSetting />
+      <MenuSetting hidden={(data.menu?.hidden ?? []) as string[]} />
       <div className="card space-y-3 p-4">
         <div className="font-semibold">Organisation</div>
         <Field label="Name"><input className="input" value={org.name ?? ''} onChange={(e) => setOrg({ ...org, name: e.target.value })} /></Field>
@@ -111,6 +113,53 @@ function SiteSetting() {
       <p className="text-xs text-slate-500">This app runs for one site. Every screen uses it — there is no site to choose anywhere else.</p>
       <Field label="Site name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. GUJARAT JHM HOTEL" /></Field>
       <button className="btn-primary" disabled={save.isPending || name.trim().length < 2 || name.trim() === data?.name} onClick={() => save.mutate({ method: 'put', url: '/api/settings/site', body: { name: name.trim() } })}>Save</button>
+    </div>
+  );
+}
+
+const TONE: Record<string, string> = { Daily: 'bg-sky-50 text-sky-700 ring-sky-100', Money: 'bg-emerald-50 text-emerald-700 ring-emerald-100', Masters: 'bg-amber-50 text-amber-700 ring-amber-100', Admin: 'bg-violet-50 text-violet-700 ring-violet-100' };
+
+/** Settings → Menu: show or hide each sidebar menu for everyone (Settings itself always stays). */
+function MenuSetting({ hidden }: { hidden: string[] }) {
+  const save = useSave({ invalidate: ['settings'] });
+  const [h, setH] = useState<string[]>(hidden);
+  useEffect(() => setH(hidden), [hidden.join(',')]);
+  const flip = (to: string) => {
+    const next = h.includes(to) ? h.filter((x) => x !== to) : [...h, to];
+    setH(next);
+    save.mutate({ method: 'put', url: '/api/settings/menu', body: { hidden: next } });
+  };
+  const shown = NAV.reduce((n, g) => n + g.items.filter((i) => !h.includes(i.to)).length, 0);
+  return (
+    <div className="card p-4">
+      <div className="mb-1 flex items-center gap-2"><span className="font-semibold">Menu</span><span className="text-xs text-slate-500">{shown} shown · {h.filter((x) => !ALWAYS_SHOWN.includes(x)).length} hidden</span>{save.isPending && <Spinner />}</div>
+      <p className="mb-3 text-xs text-slate-500">Turn off the menus your team does not use. They are hidden in the sidebar for everyone; turn on again any time. Pages stay safe — nothing is deleted.</p>
+      <div className="space-y-4">
+        {NAV.map((g) => (
+          <div key={g.section}>
+            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{g.section}</div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {g.items.map((i) => {
+                const on = !h.includes(i.to);
+                const fixed = ALWAYS_SHOWN.includes(i.to);
+                return (
+                  <button key={i.to} type="button" disabled={fixed} onClick={() => flip(i.to)} title={fixed ? 'Always shown' : on ? 'Click to hide' : 'Click to show'}
+                    className={cx('flex items-center gap-3 rounded-xl border px-3 py-2 text-left transition', on ? 'border-line bg-white hover:border-brand-300' : 'border-dashed border-slate-300 bg-slate-50 opacity-70 hover:opacity-100', fixed && 'cursor-default')}>
+                    <span className={cx('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ring-1 [&>svg]:h-[18px] [&>svg]:w-[18px] [&>svg]:stroke-[2.25]', TONE[g.section] ?? 'bg-slate-50 text-slate-600 ring-slate-100', !on && 'grayscale')}>{i.icon}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className={cx('block truncate text-sm font-medium', on ? 'text-slate-800' : 'text-slate-500 line-through')}>{i.label}</span>
+                      <span className="block text-[11px] text-slate-400">{fixed ? 'Always shown' : on ? 'Shown' : 'Hidden'}{i.admin ? ' · admin only' : ''}</span>
+                    </span>
+                    <span role="switch" aria-checked={on} className={cx('relative inline-flex h-5 w-9 shrink-0 rounded-full transition', on ? 'bg-brand-600' : 'bg-slate-300', fixed && 'opacity-50')}>
+                      <span className={cx('absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all', on ? 'left-[18px]' : 'left-0.5')} />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

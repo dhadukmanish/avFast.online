@@ -179,7 +179,7 @@ export default async function masterRoutes(app: FastifyInstance) {
   });
   app.put('/api/settings/:key', async (req: FastifyRequest<{ Params: { key: string } }>) => {
     requireAdmin(req);
-    if (!['org', 'attendance'].includes(req.params.key)) throw badRequest('Unknown setting');
+    if (!['org', 'attendance', 'menu'].includes(req.params.key)) throw badRequest('Unknown setting');
     const v = parse(z.record(z.unknown()), req.body);
     await sql`insert into settings (key, value) values (${req.params.key}, ${sql.json(v as any)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
     return v;

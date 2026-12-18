@@ -102,7 +102,8 @@ export default function Depart() {
       ) : (
         <>
           <p className="text-xs text-slate-500">Opens on everything still to pay. Tick workers (or type an amount) → <b>Pay</b>: the popup splits it month by month, oldest month first, and every month's amount can be changed. Search box under each column.</p>
-          <DataTable dense search rows={rows} columns={cols} selected={sel} onSelect={select} initialSort={{ key: 'pin', dir: 'asc' }} empty={<Empty title={onlyDue ? 'Nothing left to pay' : 'No attendance'} />} />
+          <DataTable dense search rows={rows} columns={cols} selected={sel} onSelect={select} initialSort={{ key: 'pin', dir: 'asc' }}
+            actions={<button className="btn-primary btn-sm" disabled={!chosen.length} onClick={() => setOpen(true)}><IndianRupee className="h-4 w-4" /> Pay {chosen.length ? `${chosen.length} · ${money(total)}` : ''}</button>} empty={<Empty title={onlyDue ? 'Nothing left to pay' : 'No attendance'} />} />
         </>
       )}
       {open && q.data && <PaySummary rows={chosen} pay={pay} siteId={siteId} dayHours={dh} onClose={() => setOpen(false)} onDone={() => { setOpen(false); setSel([]); setAmt({}); }} />}

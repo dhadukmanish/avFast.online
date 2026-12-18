@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Maximize2, Minimize2, X } from 'lucide-react';
 import { cx } from './ui';
 
 export interface Column<T> {
@@ -21,7 +21,9 @@ type Filter = { key: string; label: string; op: 'eq' | 'ne' | 'has'; value: stri
  * Sortable, filterable table with row checkboxes. Right-click a cell: keep only / hide that value, contains…, sort, copy.
  * `dense` = compact report rows.
  */
-export function DataTable<T extends { id: string }>({ rows, columns, selected, onSelect, initialSort, onRowClick, empty, dense, onVisible, search }: {
+export function DataTable<T extends { id: string }>({ rows, columns, selected, onSelect, initialSort, onRowClick, empty, dense, onVisible, search, actions }: {
+  /** Buttons shown above the table in full screen (e.g. Pay), since the page toolbar is hidden then. */
+  actions?: ReactNode;
   rows: T[]; columns: Column<T>[]; selected?: string[]; onSelect?: (ids: string[]) => void;
   initialSort?: { key: string; dir: 'asc' | 'desc' }; onRowClick?: (row: T) => void; empty?: ReactNode; dense?: boolean;
   /** Called with the rows left after filters (for exports). */
@@ -93,8 +95,26 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
   const add = (f: Filter) => { setFilters((p) => [...p.filter((x) => !(x.key === f.key && x.op === f.op)), f]); setMenu(null); };
   const pad = dense ? 'px-3 py-1' : 'px-3 py-1.5';
   const hasTotals = columns.some((c) => c.total);
+  // Full screen: the table alone over the whole screen (Esc to come back).
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.fixed.z-50') && setFull(false);
+    document.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
+  }, [full]);
   return (
-    <div>
+    <div className={full ? 'fixed inset-0 z-40 flex flex-col bg-canvas p-2 sm:p-3' : undefined}>
+      <div className="mb-1 flex items-center justify-end gap-2 text-xs text-slate-500 print:hidden">
+        {selected && selected.length > 0 && <span className="mr-auto font-medium text-brand-700">{selected.length} ticked</span>}
+        {full && actions && <span className="mr-auto flex flex-wrap items-center gap-1.5">{actions}</span>}
+        <span>{shown.length} row(s)</span>
+        <button type="button" className="inline-flex items-center gap-1 rounded-md border border-line bg-white px-2 py-0.5 font-medium text-slate-600 hover:border-brand-300 hover:text-brand-700" onClick={() => setFull(!full)} title={full ? 'Back (Esc)' : 'Show this table on the whole screen'}>
+          {full ? <><Minimize2 className="h-3.5 w-3.5" /> Exit full screen</> : <><Maximize2 className="h-3.5 w-3.5" /> Full screen</>}
+        </button>
+      </div>
       {filters.length > 0 && (
         <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-xs">
           {filters.map((f, i) => (
@@ -107,7 +127,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, selected, o
           <span className="text-slate-400">{shown.length} of {rows.length}</span>
         </div>
       )}
-      <div className="overflow-x-auto rounded-xl border border-line bg-white">
+      <div className={cx('rounded-xl border border-line bg-white', full ? 'min-h-0 flex-1 overflow-auto' : 'overflow-x-auto')}>
         <table className={cx('border-separate border-spacing-0 tabular-nums', dense ? 'w-full text-xs' : 'w-full text-sm')}>
           <thead className="sticky top-0 z-[1]">
             <tr>

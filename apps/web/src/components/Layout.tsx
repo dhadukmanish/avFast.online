@@ -1,13 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { BookOpenCheck, UserPlus, Table2, HandCoins, Building2, Calculator, CalendarCheck, ClipboardList, ChevronDown, Cpu, FileText, HardHat, Home, IndianRupee, KeyRound, LayoutGrid, LogOut, Menu, ScanFace, Settings2, Shield, UserCog, Users, Wallet, X } from 'lucide-react';
+import { BookOpenCheck, UserPlus, Table2, HandCoins, Building2, Calculator, CalendarCheck, ClipboardList, ChevronDown, ChevronsLeft, ChevronsRight, Cpu, FileText, HardHat, Home, IndianRupee, KeyRound, LayoutGrid, LogOut, Menu, ScanFace, Settings2, Shield, UserCog, Users, Wallet, X } from 'lucide-react';
 import { ROLE_NAMES } from '@afb/shared';
 import { useAuth, useSite } from '@/lib/store';
-import { queryClient } from '@/lib/api';
+import { api, queryClient } from '@/lib/api';
 import { cx } from './ui';
 
-type Item = { to: string; label: string; icon: ReactNode; end?: boolean; admin?: boolean; write?: boolean; hot?: boolean };
-const NAV: { section: string; items: Item[] }[] = [
+export type Item = { to: string; label: string; icon: ReactNode; end?: boolean; admin?: boolean; write?: boolean; hot?: boolean };
+export const NAV: { section: string; items: Item[] }[] = [
   {
     section: 'Daily',
     items: [
@@ -52,37 +53,62 @@ const TITLES: [RegExp, string][] = [
   [/^\/agencies/, 'Agencies'], [/^\/sites/, 'Sites'], [/^\/masters/, 'Masters'], [/^\/devices/, 'Devices'], [/^\/users/, 'Users'], [/^\/settings/, 'Settings'], [/^\/account/, 'Account'],
 ];
 
-function useNav() {
-  const role = useAuth((s) => s.session?.user.role);
-  return NAV.map((g) => ({ ...g, items: g.items.filter((i) => (!i.admin || role === 'admin') && (!i.write || role !== 'viewer')) })).filter((g) => g.items.length);
+/** Menus that can never be hidden (else Settings could not be reached again). */
+export const ALWAYS_SHOWN = ['/settings'];
+
+/** Menus hidden in Settings → Menu (for everyone). */
+export function useHiddenMenus(): string[] {
+  const { data } = useQuery({ queryKey: ['settings'], queryFn: () => api.get<Record<string, any>>('/api/settings'), staleTime: 60_000 });
+  return ((data?.menu?.hidden ?? []) as string[]).filter((x) => !ALWAYS_SHOWN.includes(x));
 }
 
-function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+function useNav() {
+  const role = useAuth((s) => s.session?.user.role);
+  const hidden = useHiddenMenus();
+  return NAV.map((g) => ({ ...g, items: g.items.filter((i) => (!i.admin || role === 'admin') && (!i.write || role !== 'viewer') && !hidden.includes(i.to)) })).filter((g) => g.items.length);
+}
+
+/** Sidebar folded to icons only (desktop), remembered in this browser. */
+function useCollapsed(): [boolean, (v: boolean) => void] {
+  const [c, setC] = useState(() => { try { return localStorage.getItem('sb-collapsed') === '1'; } catch { return false; } });
+  useEffect(() => {
+    document.documentElement.style.setProperty('--sbw', c ? '4rem' : '15rem');
+    try { localStorage.setItem('sb-collapsed', c ? '1' : '0'); } catch { /* ignore */ }
+  }, [c]);
+  return [c, setC];
+}
+
+function Sidebar({ onNavigate, collapsed = false, onToggle }: { onNavigate?: () => void; collapsed?: boolean; onToggle?: () => void }) {
   const org = useAuth((s) => s.session?.org);
   return (
     <div className="flex h-full flex-col bg-slate-200 text-slate-700">
-      <div className="flex items-center gap-2.5 px-4 pb-3 pt-4">
+      <div className={cx('flex items-center gap-2.5 pb-3 pt-4', collapsed ? 'justify-center px-2' : 'px-4')}>
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand-600 text-white"><HardHat className="h-5 w-5" /></span>
-        <div className="min-w-0">
+        {!collapsed && <div className="min-w-0">
           <div className="truncate text-[15px] font-bold text-slate-900">AvFast Labour</div>
           <div className="truncate text-[11px] text-slate-600">{org?.name ?? ''}</div>
-        </div>
+        </div>}
       </div>
-      <nav className="flex-1 overflow-y-auto px-3 pb-6">
+      <nav className={cx('flex-1 overflow-y-auto pb-4', collapsed ? 'px-2' : 'px-3')}>
         {useNav().map(({ section, items }) => (
           <div key={section}>
-            <div className="mx-3 mb-1 mt-4 text-[11px] font-semibold text-slate-500">{section}</div>
+            {collapsed ? <div className="mx-2 my-2 border-t border-slate-300" /> : <div className="mx-3 mb-1 mt-4 text-[11px] font-semibold text-slate-500">{section}</div>}
             {items.map((i) => (
-              <NavLink key={i.to} to={i.to} end={i.end} onClick={onNavigate} className={({ isActive }) => cx('relative my-0.5 flex items-center gap-3 rounded-md px-3 py-2 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-300',
+              <NavLink key={i.to} to={i.to} end={i.end} onClick={onNavigate} title={collapsed ? i.label : undefined} className={({ isActive }) => cx('relative my-0.5 flex items-center gap-3 rounded-md py-2 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-300', collapsed ? 'justify-center px-0' : 'px-3',
                 i.hot ? (isActive ? 'bg-brand-700 font-semibold text-white shadow-fluent' : 'bg-brand-600 font-semibold text-white shadow-sm hover:bg-brand-700')
-                  : isActive ? 'bg-white font-semibold text-brand-700 shadow-fluent before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[3px] before:rounded-full before:bg-brand-600' : 'hover:bg-white/60 hover:text-slate-900')}>
+                  : isActive ? cx('bg-white font-semibold text-brand-700 shadow-fluent', !collapsed && 'before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[3px] before:rounded-full before:bg-brand-600') : 'hover:bg-white/60 hover:text-slate-900')}>
                 {i.icon}
-                {i.label}
+                {!collapsed && i.label}
               </NavLink>
             ))}
           </div>
         ))}
       </nav>
+      {onToggle && (
+        <button className={cx('m-2 flex items-center gap-2 rounded-md py-2 text-xs font-medium text-slate-600 hover:bg-white/70', collapsed ? 'justify-center' : 'px-3')} onClick={onToggle} title={collapsed ? 'Open menu' : 'Fold menu'}>
+          {collapsed ? <ChevronsRight className="h-4 w-4" /> : <><ChevronsLeft className="h-4 w-4" /> Fold menu</>}
+        </button>
+      )}
     </div>
   );
 }
@@ -149,6 +175,7 @@ function UserMenu() {
 
 export function AppLayout() {
   const [drawer, setDrawer] = useState(false);
+  const [collapsed, setCollapsed] = useCollapsed();
   const loc = useLocation();
   const role = useAuth((s) => s.session?.user.role);
   useEffect(() => setDrawer(false), [loc.pathname]);
@@ -161,7 +188,7 @@ export function AppLayout() {
   );
   return (
     <div className="min-h-screen">
-      <aside className="fixed inset-y-0 left-0 z-20 hidden w-60 lg:block print:hidden"><Sidebar /></aside>
+      <aside className={cx('fixed inset-y-0 left-0 z-20 hidden transition-[width] duration-150 lg:block print:hidden', collapsed ? 'w-16' : 'w-60')}><Sidebar collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} /></aside>
       {drawer && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-slate-900/50" onClick={() => setDrawer(false)} />
@@ -171,10 +198,11 @@ export function AppLayout() {
           </div>
         </div>
       )}
-      <div className="min-h-screen bg-slate-200 lg:pl-60 print:bg-white print:pl-0">
+      <div className={cx('min-h-screen bg-slate-200 transition-[padding] duration-150 print:bg-white print:pl-0', collapsed ? 'lg:pl-16' : 'lg:pl-60')}>
         <header className="sticky top-0 z-10 flex h-12 items-center justify-between gap-2 bg-slate-200 px-3 sm:px-5 print:hidden">
           <div className="flex min-w-0 items-center gap-1">
             <button className="rounded p-2 text-slate-700 hover:bg-white lg:hidden" onClick={() => setDrawer(true)} aria-label="Menu"><Menu className="h-5 w-5" /></button>
+            <button className="hidden rounded p-1.5 text-slate-600 hover:bg-white lg:block" onClick={() => setCollapsed(!collapsed)} aria-label="Fold or open the menu" title={collapsed ? 'Open menu' : 'Fold menu'}><Menu className="h-5 w-5" /></button>
             <div className="truncate text-base font-bold text-slate-900">{title}</div>
           </div>
           <div className="flex items-center gap-1.5">

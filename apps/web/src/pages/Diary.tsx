@@ -85,7 +85,7 @@ export default function Diary() {
         </div>
       ))}
       {q.data?.agencies.length > 0 && can('write') && (
-        <div className="fixed inset-x-0 bottom-16 z-10 flex justify-center px-3 lg:bottom-4 lg:pl-60">
+        <div className="fixed inset-x-0 bottom-16 z-10 flex justify-center px-3 lg:bottom-4 lg:pl-[var(--sbw,15rem)]">
           <button className={cx('btn-primary w-full max-w-2xl shadow-lg', !dirty && 'opacity-70')} disabled={save.isPending} onClick={submit}>
             {save.isPending ? <Spinner /> : <Save className="h-4 w-4" />} Save diary — {fmtDate(date)}
           </button>

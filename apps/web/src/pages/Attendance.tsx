@@ -337,7 +337,7 @@ function BulkBar({ sel, onDone, full }: { sel: Set<string>; onDone: () => void; 
     return Math.round((x / 60) * 100) / 100;
   })();
   return (
-    <div className={cx('fixed inset-x-0 z-[45] flex justify-center px-3 print:hidden', full ? 'bottom-3' : 'bottom-16 lg:bottom-4 lg:pl-60')}>
+    <div className={cx('fixed inset-x-0 z-[45] flex justify-center px-3 print:hidden', full ? 'bottom-3' : 'bottom-16 lg:bottom-4 lg:pl-[var(--sbw,15rem)]')}>
       <div className="flex w-full max-w-5xl flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-3 py-2 text-sm text-white shadow-2xl">
         <span className="font-semibold">{items.length} day(s) · {workers} worker(s)</span>
         <button className="rounded-full bg-emerald-500 px-3 py-1 text-xs font-semibold hover:bg-emerald-400" disabled={save.isPending} onClick={() => run(dayHours, `Set full day (${dayHours} h)`)}><Check className="mr-1 inline h-3.5 w-3.5" />Full day {dayHours}h</button>
