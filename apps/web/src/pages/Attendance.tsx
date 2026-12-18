@@ -10,6 +10,7 @@ import { DateInput } from '@/components/DateInput';
 import { RangePicker, useRange } from '@/components/RangePicker';
 import { Empty, Loading, Modal, SearchBox, Spinner, Tabs, cx, Badge } from '@/components/ui';
 import { Avatar, Timesheet } from '@/components/Timesheet';
+import { AttendanceGrid } from './AttendanceGrid';
 
 type Tab = 'daily' | 'register' | 'log' | 'unlinked';
 
@@ -18,8 +19,8 @@ export default function Attendance() {
   const tab = (sp.get('tab') as Tab) || 'daily';
   return (
     <div>
-      <Tabs value={tab} onChange={(t) => setSp({ tab: t }, { replace: true })} tabs={[{ value: 'daily', label: 'Day' }, { value: 'register', label: 'Register / report' }, { value: 'log', label: 'Punch log' }, { value: 'unlinked', label: 'Unlinked IDs' }]} />
-      {tab === 'daily' && <Daily />}
+      <Tabs value={tab} onChange={(t) => setSp({ tab: t }, { replace: true })} tabs={[{ value: 'daily', label: 'In / Out' }, { value: 'register', label: 'Register / report' }, { value: 'log', label: 'Punch log' }, { value: 'unlinked', label: 'Unlinked IDs' }]} />
+      {tab === 'daily' && <InOut />}
       {tab === 'register' && <Register />}
       {tab === 'log' && <Log />}
       {tab === 'unlinked' && <Unlinked />}
@@ -68,7 +69,19 @@ export function FixDay({ open, onClose, worker, date }: { open: boolean; onClose
   );
 }
 
-function Daily() {
+/** In / Out grid (day, month or range) with "fix this day". */
+function InOut() {
+  const [fix, setFix] = useState<{ w: { id: string; name: string; site_id: string | null }; date: string } | null>(null);
+  return (
+    <>
+      <AttendanceGrid onFix={(w, date) => setFix({ w, date })} />
+      <FixDay open={!!fix} onClose={() => setFix(null)} worker={fix?.w ?? null} date={fix?.date ?? ''} />
+    </>
+  );
+}
+
+// Old simple day list, kept for reference (not shown).
+export function Daily() {
   const siteId = useSiteId();
   const [date, setDate] = useState(todayIST());
   const [agency, setAgency] = useState('');

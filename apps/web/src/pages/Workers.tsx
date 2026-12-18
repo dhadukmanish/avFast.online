@@ -10,6 +10,9 @@ import { DeleteWorkers } from '@/components/DeleteWorkers';
 import { Empty, Field, Loading, Modal, PageHeader, SearchBox, Spinner, cx } from '@/components/ui';
 
 const pinNum = (w: any) => (w.device_pin ? Number(String(w.device_pin).replace(/\D/g, '')) : null);
+// Each agency gets its own soft colour, the same every time.
+const TONES = ['bg-sky-100 text-sky-900', 'bg-emerald-100 text-emerald-900', 'bg-violet-100 text-violet-900', 'bg-amber-100 text-amber-900', 'bg-rose-100 text-rose-900', 'bg-teal-100 text-teal-900', 'bg-indigo-100 text-indigo-900', 'bg-lime-100 text-lime-900', 'bg-orange-100 text-orange-900', 'bg-cyan-100 text-cyan-900', 'bg-fuchsia-100 text-fuchsia-900'];
+const tone = (s: string) => TONES[[...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % TONES.length];
 const POLICE: Record<string, string> = { approved: 'bg-emerald-100 text-emerald-800', pending: 'bg-amber-100 text-amber-800', submitted: 'bg-sky-100 text-sky-800', rejected: 'bg-red-100 text-red-700' };
 
 export default function Workers() {
@@ -17,6 +20,7 @@ export default function Workers() {
   const [agency, setAgency] = useState('');
   const [status, setStatus] = useState('active');
   const [q, setQ] = useState('');
+  const [fg, setFg] = useState({ gender: '', police: '', machine: '', face: '' });
   const [sel, setSel] = useState<string[]>([]);
   const [bulk, setBulk] = useState(false);
   const [del, setDel] = useState(false);
@@ -31,12 +35,18 @@ export default function Workers() {
   const nav = useNavigate();
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return (data ?? []).filter((w) => !s || `${w.name} ${w.code} ${w.mobile ?? ''} ${w.device_pin ?? ''} ${w.agency_name ?? ''} ${w.work_type ?? ''}`.toLowerCase().includes(s));
-  }, [data, q]);
+    return (data ?? []).filter((w) => (!s || `${w.name} ${w.code} ${w.mobile ?? ''} ${w.device_pin ?? ''} ${w.agency_name ?? ''} ${w.work_type ?? ''}`.toLowerCase().includes(s))
+      && (!fg.gender || (fg.gender === 'none' ? !w.gender : w.gender === fg.gender))
+      && (!fg.police || w.police_status === fg.police)
+      && (!fg.machine || (fg.machine === 'on' ? w.on_machines > 0 : fg.machine === 'off' ? !!w.device_pin && !w.on_machines : !w.device_pin))
+      && (!fg.face || (fg.face === 'yes' ? w.has_face : !w.has_face)));
+  }, [data, q, fg]);
+  const all = data ?? [];
+  const stat = (f: (w: any) => boolean) => all.filter(f).length;
 
   const columns: Column<any>[] = [
-    { key: 'pin', header: 'Device ID', sort: pinNum, cell: (w) => <span className="font-bold tabular-nums">{w.device_pin ?? '—'}</span>, className: 'w-20' },
-    { key: 'name', header: 'Worker', sort: (w) => w.name, cell: (w) => (
+    { key: 'pin', header: 'Device ID', sort: pinNum, text: (w) => w.device_pin ?? '', groupable: false, cell: (w) => (w.device_pin ? <span className="inline-block min-w-[2.2rem] rounded bg-slate-800 px-1.5 py-0.5 text-center text-[11px] font-bold tabular-nums text-white">{w.device_pin}</span> : <span className="text-[11px] font-semibold text-amber-700">no ID</span>), className: 'w-20 text-center' },
+    { key: 'name', header: 'Worker', sort: (w) => w.name, text: (w) => w.name, groupable: false, cell: (w) => (
       <div className="flex items-center gap-2"><Avatar name={w.name} file={w.photo_file} size={28} /><div><div className="font-semibold text-slate-900">{w.name}</div><div className="text-[11px] text-slate-500">{w.code}{w.mobile ? ` · ${w.mobile}` : ''}</div></div></div>
     ) },
     { key: 'gender', header: 'M/F', sort: (w) => w.gender ?? '', text: (w) => (w.gender === 'female' ? 'F' : w.gender === 'male' ? 'M' : ''), cell: (w) => {
@@ -48,13 +58,17 @@ export default function Workers() {
           className={cx('h-6 w-7 rounded-md text-xs font-bold', g === 'M' ? 'bg-sky-100 text-sky-800' : g === 'F' ? 'bg-pink-100 text-pink-800' : 'bg-slate-100 text-slate-400')}>{g || '?'}</button>
       );
     } },
-    { key: 'agency', header: 'Agency', sort: (w) => w.agency_name ?? '', cell: (w) => w.agency_name ?? <span className="text-amber-700">— not set —</span> },
-    { key: 'work', header: 'Work', sort: (w) => w.work_type ?? '', cell: (w) => w.work_type ?? <span className="text-slate-400">—</span> },
+    { key: 'mobile', header: 'Mobile', text: (w) => w.mobile ?? '', groupable: false, hidden: true, cell: (w) => w.mobile ? <a href={`tel:${w.mobile}`} onClick={(e) => e.stopPropagation()} className="tabular-nums text-brand-700 hover:underline">{w.mobile}</a> : <span className="text-slate-300">—</span> },
+    { key: 'agency', header: 'Agency', sort: (w) => w.agency_name ?? '', text: (w) => w.agency_name ?? '(not set)', cell: (w) => (w.agency_name ? <span className={cx('rounded-md px-2 py-0.5 text-[11px] font-semibold', tone(w.agency_name))}>{w.agency_name}</span> : <span className="rounded-md bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">not set</span>) },
+    { key: 'work', header: 'Work', sort: (w) => w.work_type ?? '', text: (w) => w.work_type ?? '', cell: (w) => w.work_type ?? <span className="text-slate-400">—</span> },
+    { key: 'site', header: 'Site', sort: (w) => w.site_name ?? '', text: (w) => w.site_name ?? '', hidden: true, cell: (w) => w.site_name ?? <span className="text-slate-400">—</span> },
+    { key: 'joined', header: 'Joined', sort: (w) => w.joined_on ?? '', text: (w) => (w.joined_on ? String(w.joined_on).slice(0, 10) : ''), hidden: true, groupable: false, cell: (w) => (w.joined_on ? String(w.joined_on).slice(0, 10).split('-').reverse().join('-') : <span className="text-slate-300">—</span>) },
     ...(isAdmin ? [{ key: 'rate', header: 'Rate', sort: (w: any) => Number(w.rate), cell: (w: any) => (Number(w.rate) ? `₹${Number(w.rate)}/${w.rate_type === 'day' ? 'day' : 'hr'}` : <span className="text-slate-400">—</span>), className: 'text-right tabular-nums', headClassName: 'text-right' }] : []),
-    { key: 'pay', header: 'Paid to', sort: (w) => w.pay_to, cell: (w) => <span className="text-xs">{w.pay_to === 'agency' ? 'Agency' : 'Worker'}</span> },
-    { key: 'police', header: 'Police', sort: (w) => w.police_status, cell: (w) => <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', POLICE[w.police_status])}>{w.police_status}</span> },
-    { key: 'machine', header: 'Machine', sort: (w) => w.on_machines ?? 0, cell: (w) => (!w.device_pin ? <span className="text-slate-300">—</span> : w.on_machines ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">On {w.on_machines}</span> : <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Not on machine</span>) },
-    { key: 'face', header: 'Face', sort: (w) => (w.has_face ? 1 : 0), cell: (w) => (w.has_face ? <ScanFace className="h-4 w-4 text-brand-600" /> : <span className="text-slate-300">—</span>) },
+    { key: 'pay', header: 'Paid to', sort: (w) => w.pay_to, text: (w) => (w.pay_to === 'agency' ? 'Agency' : 'Worker'), cell: (w) => <span className={cx('rounded px-1.5 py-0.5 text-[11px] font-semibold', w.pay_to === 'agency' ? 'bg-indigo-50 text-indigo-800' : 'bg-teal-50 text-teal-800')}>{w.pay_to === 'agency' ? 'Agency' : 'Worker'}</span> },
+    { key: 'status', header: 'Status', sort: (w) => w.status, text: (w) => w.status, hidden: status === 'active', cell: (w) => <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', w.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-200 text-slate-700')}>{w.status}</span> },
+    { key: 'police', header: 'Police', sort: (w) => w.police_status, text: (w) => w.police_status, cell: (w) => <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', POLICE[w.police_status])}>{w.police_status}</span> },
+    { key: 'machine', header: 'Machine', sort: (w) => w.on_machines ?? 0, text: (w) => (!w.device_pin ? 'No ID' : w.on_machines ? `On ${w.on_machines}` : 'Not on machine'), cell: (w) => (!w.device_pin ? <span className="text-slate-300">—</span> : w.on_machines ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">On {w.on_machines}</span> : <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Not on machine</span>) },
+    { key: 'face', header: 'Face', className: 'text-center', sort: (w) => (w.has_face ? 1 : 0), text: (w) => (w.has_face ? 'Yes' : 'No'), cell: (w) => (w.has_face ? <ScanFace className="h-4 w-4 text-brand-600" /> : <span className="text-slate-300">—</span>) },
   ];
 
   return (
@@ -76,6 +90,23 @@ export default function Workers() {
         </select>
       </div>
 
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <select className="input !w-auto" value={fg.gender} onChange={(e) => setFg({ ...fg, gender: e.target.value })}><option value="">M + F</option><option value="male">Male</option><option value="female">Female</option><option value="none">M/F not set</option></select>
+        <select className="input !w-auto" value={fg.police} onChange={(e) => setFg({ ...fg, police: e.target.value })}><option value="">Police: all</option>{Object.keys(POLICE).map((k) => <option key={k} value={k}>Police: {k}</option>)}</select>
+        <select className="input !w-auto" value={fg.machine} onChange={(e) => setFg({ ...fg, machine: e.target.value })}><option value="">Machine: all</option><option value="on">On machine</option><option value="off">Not on machine</option><option value="noid">No Device ID</option></select>
+        <select className="input !w-auto" value={fg.face} onChange={(e) => setFg({ ...fg, face: e.target.value })}><option value="">Face: all</option><option value="yes">Mobile face saved</option><option value="no">No mobile face</option></select>
+        {Object.values(fg).some(Boolean) && <button className="btn-ghost btn-sm" onClick={() => setFg({ gender: '', police: '', machine: '', face: '' })}>Clear</button>}
+      </div>
+      <div className="mb-2 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 rounded-xl bg-white px-3 py-2 text-sm shadow-fluent">
+        <span className="text-slate-600">Workers : <b className="text-slate-900">{all.length}</b></span>
+        <span className="text-slate-600">Male : <b className="text-sky-800">{stat((w) => w.gender === 'male')}</b></span>
+        <span className="text-slate-600">Female : <b className="text-pink-800">{stat((w) => w.gender === 'female')}</b></span>
+        <span className="text-slate-600">On machine : <b className="text-emerald-800">{stat((w) => w.on_machines > 0)}</b></span>
+        <span className="text-slate-600">Not on machine : <b className="text-amber-800">{stat((w) => !!w.device_pin && !w.on_machines)}</b></span>
+        <span className="text-slate-600">No agency : <b className="text-red-700">{stat((w) => !w.agency_name)}</b></span>
+        <span className="text-slate-600">Police approved : <b className="text-emerald-800">{stat((w) => w.police_status === 'approved')}</b></span>
+      </div>
+
       {sel.length > 0 && can('write') && (
         <div className="sticky top-12 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-brand-600 px-3 py-2 text-white shadow-fluent8">
           <span className="text-sm font-semibold">{sel.length} selected</span>
@@ -88,8 +119,8 @@ export default function Workers() {
       )}
 
       {isLoading ? <Loading /> : (
-        <DataTable rows={list} columns={columns} selected={can('write') ? sel : undefined} onSelect={can('write') ? setSel : undefined}
-          initialSort={{ key: 'pin', dir: 'asc' }} onRowClick={(w) => nav(`/workers/${w.id}`)}
+        <DataTable grid dense search storageKey="workers" rows={list} columns={columns} selected={can('write') ? sel : undefined} onSelect={can('write') ? setSel : undefined}
+          initialSort={{ key: 'pin', dir: 'asc' }} onRowClick={(w) => nav(`/workers/${w.id}`)} found={(n) => `(${n}) workers found`}
           empty={<Empty icon={<HardHat className="h-10 w-10" />} title="No workers" text="Add workers, or use Attendance → Unlinked IDs → Add all as workers." />} />
       )}
       {sendRes && (

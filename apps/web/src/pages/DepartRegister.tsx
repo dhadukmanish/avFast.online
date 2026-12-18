@@ -68,7 +68,7 @@ export default function DepartRegister() {
     ...days.map((d): Column<Row> => {
       const wd = new Date(`${d}T00:00:00`).getDay();
       return {
-        key: `d${d}`, header: <span className={cx('block text-center leading-tight', wd === 0 && 'text-amber-700', d === today && 'text-brand-700')}>{Number(d.slice(8))}<span className="block text-[9px] font-normal text-slate-400">{WD[wd]}</span></span>,
+        key: `d${d}`, header: <span className={cx('block text-center leading-tight', wd === 0 && 'text-amber-300', d === today && 'rounded bg-white/20 px-0.5')}>{Number(d.slice(8))}<span className="block text-[9px] font-normal opacity-70">{WD[wd]}</span></span>,
         className: cx('!px-1 text-center', wd === 0 && 'bg-amber-50/50'), groupable: false,
         text: (w) => w.att[d] ?? '',
         cell: (w) => {

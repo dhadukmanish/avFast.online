@@ -121,13 +121,14 @@ export function DataTable<T extends { id: string }>({ rows, columns: allColumns,
     const on = sort?.key === c.key;
     const Icon = !on ? ArrowUpDown : sort!.dir === 'asc' ? ArrowUp : ArrowDown;
     return (
-      <button className={cx('inline-flex items-center gap-1 hover:text-slate-900', right(c) && 'flex-row-reverse', on && 'text-brand-700')} onClick={() => setSort(on && sort!.dir === 'asc' ? { key: c.key, dir: 'desc' } : { key: c.key, dir: 'asc' })}>
+      <button className={cx('inline-flex items-center gap-1', grid ? 'hover:text-white' : 'hover:text-slate-900', right(c) && 'flex-row-reverse', on && (grid ? 'text-amber-300' : 'text-brand-700'))} onClick={() => setSort(on && sort!.dir === 'asc' ? { key: c.key, dir: 'desc' } : { key: c.key, dir: 'asc' })}>
         {c.header}<Icon className="h-3 w-3" />
       </button>
     );
   };
   const right = (c: Column<T>) => /\btext-right\b/.test(c.className ?? '');
   const line = grid ? 'border-r border-slate-300/70 last:border-r-0' : '';
+  const headLine = grid ? 'border-r border-white/15 last:border-r-0' : '';
   const rowLine = grid ? 'border-slate-200' : 'border-slate-100';
   const label = (c: Column<T>) => (typeof c.header === 'string' ? c.header : c.key);
   const add = (f: Filter) => { setFilters((p) => [...p.filter((x) => !(x.key === f.key && x.op === f.op)), f]); setMenu(null); };
@@ -198,20 +199,20 @@ export function DataTable<T extends { id: string }>({ rows, columns: allColumns,
         <table className={cx('border-separate border-spacing-0 tabular-nums text-slate-900', grid ? 'w-full text-[13px]' : dense ? 'w-full text-xs' : 'w-full text-sm')}>
           <thead className="sticky top-0 z-[1]">
             <tr>
-              {onSelect && <th className={cx('w-8 border-b border-line bg-slate-50', pad, line)}><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Select all" /></th>}
+              {onSelect && <th className={cx('w-8 border-b border-line', grid ? 'border-b-brand-900 bg-brand-700' : 'bg-slate-50', pad, headLine)}><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Select all" /></th>}
               {columns.map((c) => <th key={c.key} draggable={grid && canGroup(c)} onDragStart={(e) => e.dataTransfer.setData('text/col', c.key)} title={grid && canGroup(c) ? 'Drag to the group panel to group by this' : undefined}
-                className={cx('whitespace-nowrap border-b border-line text-xs font-semibold', grid ? 'bg-slate-100 text-slate-800' : 'bg-slate-50 text-slate-700', right(c) ? 'text-right' : 'text-left', pad, line, grid && canGroup(c) && 'cursor-grab', c.headClassName)}>{head(c)}</th>)}
-              {dense && <th className="w-full border-b border-line bg-slate-50" />}
+                className={cx('whitespace-nowrap border-b border-line text-xs font-semibold', grid ? 'border-b-brand-900 bg-brand-700 text-white/95' : 'bg-slate-50 text-slate-700', right(c) ? 'text-right' : 'text-left', pad, headLine, grid && canGroup(c) && 'cursor-grab', c.headClassName)}>{head(c)}</th>)}
+              {dense && <th className={cx('w-full border-b border-line', grid ? 'border-b-brand-900 bg-brand-700' : 'bg-slate-50')} />}
             </tr>
             {search && (
               <tr>
-                {onSelect && <th className={cx('border-b border-line bg-slate-50', line)} />}
+                {onSelect && <th className={cx('border-b border-line', grid ? 'bg-brand-50' : 'bg-slate-50', line)} />}
                 {columns.map((c) => (
-                  <th key={c.key} className={cx('border-b border-line bg-slate-50 px-1 py-1', line)}>
+                  <th key={c.key} className={cx('border-b border-line px-1 py-1', grid ? 'bg-brand-50' : 'bg-slate-50', line)}>
                     {(c.text || c.sort) && <input className={cx('w-full min-w-[3rem] rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs font-normal outline-none focus:border-brand-400', right(c) && 'text-right')} placeholder="Search" value={colQ[c.key] ?? ''} onChange={(e) => setColQ((p) => ({ ...p, [c.key]: e.target.value }))} />}
                   </th>
                 ))}
-                {dense && <th className="border-b border-line bg-slate-50" />}
+                {dense && <th className={cx('border-b border-line', grid ? 'bg-brand-50' : 'bg-slate-50')} />}
               </tr>
             )}
           </thead>
@@ -219,7 +220,7 @@ export function DataTable<T extends { id: string }>({ rows, columns: allColumns,
             {(groups ?? [['', shown] as [string, T[]]]).map(([g, list]) => (
               <Fragment key={g || '_'}>
                 {groups && (
-                  <tr className="cursor-pointer bg-slate-100 hover:bg-slate-200/70" onClick={() => setClosed((c) => { const n = new Set(c); n.has(g) ? n.delete(g) : n.add(g); return n; })}>
+                  <tr className="cursor-pointer bg-amber-50 hover:bg-amber-100" onClick={() => setClosed((c) => { const n = new Set(c); n.has(g) ? n.delete(g) : n.add(g); return n; })}>
                     {onSelect && <td className={cx('border-b border-line', pad)} onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={list.every((r) => sel.has(r.id))} onChange={() => { const all = list.every((r) => sel.has(r.id)); onSelect?.(all ? [...sel].filter((id) => !list.some((r) => r.id === id)) : [...new Set([...sel, ...list.map((r) => r.id)])]); }} aria-label="Select group" /></td>}
                     {columns.map((c, i) => i === 0
                       ? <td key={c.key} className={cx('whitespace-nowrap border-b border-line font-semibold text-slate-800', pad)}>
@@ -246,9 +247,9 @@ export function DataTable<T extends { id: string }>({ rows, columns: allColumns,
           </tbody>
           {hasTotals && shown.length > 0 && (
             <tfoot className={grid ? 'sticky bottom-0 z-[1]' : undefined}>
-              <tr className="bg-slate-50 font-semibold">
-                {onSelect && <td className={cx('border-t border-line bg-slate-50', pad)} />}
-                {columns.map((c) => <td key={c.key} className={cx('whitespace-nowrap border-t border-line bg-slate-50', pad, c.className)}>{c.total?.(shown)}</td>)}
+              <tr className={cx('font-semibold', grid ? 'text-brand-900' : 'bg-slate-50')}>
+                {onSelect && <td className={cx('border-t', grid ? 'border-t-2 border-brand-300 bg-brand-100' : 'border-line bg-slate-50', pad)} />}
+                {columns.map((c) => <td key={c.key} className={cx('whitespace-nowrap border-t', grid ? 'border-t-2 border-brand-300 bg-brand-100' : 'border-line bg-slate-50', pad, c.className)}>{c.total?.(shown)}</td>)}
                 {dense && <td className="border-t border-line" />}
               </tr>
             </tfoot>
