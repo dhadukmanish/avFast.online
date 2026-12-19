@@ -146,7 +146,19 @@ function Register({ initialView = 'summary' }: { initialView?: 'summary' | 'grid
   // Worker filter: name / Device ID / code, plus what kind of days to show.
   const [q, setQ] = useState('');
   const [show, setShow] = useState<'all' | 'missing' | 'fixed'>('all');
+  // Also list workers with no attendance in the period, so their days can be filled in by hand.
+  const [everyone, setEveryone] = useState(true);
   const [full, setFull] = useState(false);
+  const monthList = useMemo(() => {
+    const t = todayIST();
+    return Array.from({ length: 13 }, (_, i) => {
+      const d = new Date(Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1 - i, 1));
+      const from = d.toISOString().slice(0, 10);
+      const to = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+      return { from, to, label: d.toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }) };
+    });
+  }, []);
+  const pickedMonth = monthList.find((m) => m.from === r.range.from && m.to === r.range.to)?.from ?? '';
   useEffect(() => {
     if (!full) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.fixed.z-50') && setFull(false);
@@ -156,7 +168,7 @@ function Register({ initialView = 'summary' }: { initialView?: 'summary' | 'grid
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
   }, [full]);
   const terms = q.toLowerCase().split(',').map((t) => t.trim()).filter(Boolean);
-  const rows = (data ?? []).filter((x) => x.days.length
+  const rows = (data ?? []).filter((x) => (everyone || x.days.length)
     && (!terms.length || terms.some((t) => [x.worker.name, x.worker.code, (x.worker as any).device_pin].some((v) => String(v ?? '').toLowerCase() === t || (t.length > 1 && String(v ?? '').toLowerCase().includes(t)))))
     && (show === 'all' || x.days.some((d: any) => (show === 'missing' ? d.missingOut : d.overridden))));
   const days = useMemo(() => dateRange(r.range.from, r.range.to), [r.range]);
@@ -197,9 +209,14 @@ function Register({ initialView = 'summary' }: { initialView?: 'summary' | 'grid
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-start gap-2 rounded-xl bg-white p-2 shadow-fluent print:hidden">
+        <select className="input !w-auto font-semibold" value={pickedMonth} onChange={(e) => { const m = monthList.find((x) => x.from === e.target.value); if (m) { r.setPreset('custom'); r.setRange({ from: m.from, to: m.to }); } }} title="Pick a month">
+          <option value="" disabled>Month…</option>
+          {monthList.map((m) => <option key={m.from} value={m.from}>{m.label}</option>)}
+        </select>
         <RangePicker r={r} />
         <AgencySelect value={agency} onChange={setAgency} />
         <SearchBox value={q} onChange={setQ} placeholder="Name / ID (comma for many)" className="min-w-[160px] flex-1" />
+        <label className="flex items-center gap-1.5 self-center whitespace-nowrap text-xs text-slate-700" title="Also show workers who have no attendance in this period, so you can fill their days"><input type="checkbox" checked={everyone} onChange={(e) => setEveryone(e.target.checked)} /> Workers with no attendance</label>
         <select className="input !w-auto" value={show} onChange={(e) => setShow(e.target.value as any)} title="Which workers"><option value="all">All workers</option><option value="missing">With OUT missing</option><option value="fixed">With corrections</option></select>
         <select className="input !w-auto" value={view} onChange={(e) => setView(e.target.value as 'summary' | 'grid')}><option value="summary">Summary</option><option value="grid">{long ? 'Month grid' : 'Timesheet (IN / OUT)'}</option></select>
         {can('write') && view === 'grid' && !long && <button className={edit ? 'btn-primary' : 'btn-secondary'} onClick={() => { setEdit(!edit); setSel(new Set()); setAnchor(null); }}><MousePointerClick className="h-4 w-4" /> {edit ? 'Done editing' : 'Bulk edit'}</button>}
@@ -226,7 +243,7 @@ function Register({ initialView = 'summary' }: { initialView?: 'summary' | 'grid
             <span className={cx('text-xs text-slate-500', !full && 'mr-auto')}>{rows.length} worker(s)</span>
             <button className={cx('btn-secondary btn-sm', full && 'ml-auto')} onClick={() => setFull(!full)} title={full ? 'Exit full screen (Esc)' : 'Show the grid on the whole screen'}>{full ? <><Minimize2 className="h-4 w-4" /> Exit full screen</> : <><Maximize2 className="h-4 w-4" /> Full screen</>}</button>
           </div>
-          {edit && <div className="rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-900">Click cells to pick them · <b>Shift + click</b> picks a block · click a <b>name</b> for the whole row · click a <b>date</b> for the whole column. Then choose what to set below. Machine punches are never changed — corrections can be removed any time (<b>Back to machine</b>).</div>}
+          {edit && <div className="rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-900">Click cells to pick them (empty days too — to fill attendance by hand) · <b>Shift + click</b> picks a block · click a <b>name</b> for the whole row · click a <b>date</b> for the whole column. Then choose what to set below. Machine punches are never changed — corrections can be removed any time (<b>Back to machine</b>).</div>}
           <Timesheet rows={rows} from={r.range.from} to={r.range.to} scrollClass={full ? cx('min-h-0 flex-1', edit && sel.size > 0 && 'mb-16') : undefined}
             onCell={can('write') ? (w, d) => setFix({ worker: w, date: d }) : undefined}
             sel={edit ? sel : undefined} onPick={pick}
