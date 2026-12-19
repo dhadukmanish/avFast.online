@@ -14,7 +14,7 @@ export function RangePicker({ r, presets }: { r: ReturnType<typeof useRange>; pr
       <select className="input !w-auto" value={r.preset} onChange={(e) => r.setPreset(e.target.value as Preset)}>
         {PRESETS.filter((p) => !presets || presets.includes(p.value)).map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
       </select>
-      <div className="min-w-[260px]"><DateRangeInput from={r.range.from} to={r.range.to} onChange={(from, to) => { r.setRange({ from, to }); }} /></div>
+      <div className="min-w-[300px]"><DateRangeInput compact from={r.range.from} to={r.range.to} onChange={(from, to) => { r.setRange({ from, to }); }} /></div>
     </div>
   );
 }

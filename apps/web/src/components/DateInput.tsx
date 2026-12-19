@@ -181,6 +181,8 @@ export function DateRangeInput({
   onChange: (from: string, to: string) => void;
   min?: string;
   booked?: string[];
+  /** One line only (for tool bars): no help line under the two boxes; the day count shows as a small badge. */
+  compact?: boolean;
 }) {
   const { open, setOpen, box } = usePopover();
   const [range, setRange] = useState<DateRange | undefined>({ from: toDate(from), to: toDate(to) });
@@ -189,11 +191,12 @@ export function DateRangeInput({
 
   return (
     <div ref={box} className="relative">
-      <div className="grid grid-cols-2 gap-2">
+      <div className={cx('grid gap-2', compact ? 'grid-cols-[1fr_auto_1fr] items-center' : 'grid-cols-2')}>
         <DateInput value={from} min={min} onChange={(f) => onChange(f, !to || to < f ? f : to)} />
+        {compact && <button type="button" title="Pick from – to on the calendar" onClick={() => setOpen(!open)} className="rounded-md bg-brand-50 px-1.5 py-0.5 text-[11px] font-semibold text-brand-700 hover:bg-brand-100">{days ? `${days}d` : '→'}</button>}
         <DateInput value={to} min={from || min} onChange={(t) => onChange(from && from <= t ? from : t, t)} />
       </div>
-      <div className="mt-1 flex items-center justify-between text-xs text-slate-500">
+      <div className={cx('mt-1 flex items-center justify-between text-xs text-slate-500', compact && 'hidden')}>
         <span>{days ? `${days} દિવસ` : 'તારીખથી – તારીખ સુધી'}</span>
         <button type="button" className="font-semibold text-brand-700" onClick={() => setOpen(!open)}>
           કેલેન્ડરમાંથી પસંદ કરો

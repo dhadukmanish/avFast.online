@@ -208,7 +208,7 @@ function Register({ initialView = 'summary' }: { initialView?: 'summary' | 'grid
   };
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-start gap-2 rounded-xl bg-white p-2 shadow-fluent print:hidden">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white p-2 shadow-fluent print:hidden">
         <select className="input !w-auto font-semibold" value={pickedMonth} onChange={(e) => { const m = monthList.find((x) => x.from === e.target.value); if (m) { r.setPreset('custom'); r.setRange({ from: m.from, to: m.to }); } }} title="Pick a month">
           <option value="" disabled>Month…</option>
           {monthList.map((m) => <option key={m.from} value={m.from}>{m.label}</option>)}
@@ -216,7 +216,7 @@ function Register({ initialView = 'summary' }: { initialView?: 'summary' | 'grid
         <RangePicker r={r} />
         <AgencySelect value={agency} onChange={setAgency} />
         <SearchBox value={q} onChange={setQ} placeholder="Name / ID (comma for many)" className="min-w-[160px] flex-1" />
-        <label className="flex items-center gap-1.5 self-center whitespace-nowrap text-xs text-slate-700" title="Also show workers who have no attendance in this period, so you can fill their days"><input type="checkbox" checked={everyone} onChange={(e) => setEveryone(e.target.checked)} /> Workers with no attendance</label>
+        <label className="flex items-center gap-1.5 self-stretch whitespace-nowrap rounded border border-slate-300 bg-white px-2.5 text-xs text-slate-700" title="Also show workers who have no attendance in this period, so you can fill their days"><input type="checkbox" checked={everyone} onChange={(e) => setEveryone(e.target.checked)} /> Workers with no attendance</label>
         <select className="input !w-auto" value={show} onChange={(e) => setShow(e.target.value as any)} title="Which workers"><option value="all">All workers</option><option value="missing">With OUT missing</option><option value="fixed">With corrections</option></select>
         <select className="input !w-auto" value={view} onChange={(e) => setView(e.target.value as 'summary' | 'grid')}><option value="summary">Summary</option><option value="grid">{long ? 'Month grid' : 'Timesheet (IN / OUT)'}</option></select>
         {can('write') && view === 'grid' && !long && <button className={edit ? 'btn-primary' : 'btn-secondary'} onClick={() => { setEdit(!edit); setSel(new Set()); setAnchor(null); }}><MousePointerClick className="h-4 w-4" /> {edit ? 'Done editing' : 'Bulk edit'}</button>}
