@@ -175,6 +175,7 @@ export function DateRangeInput({
   onChange,
   min,
   booked,
+  compact = false,
 }: {
   from: string;
   to: string;
