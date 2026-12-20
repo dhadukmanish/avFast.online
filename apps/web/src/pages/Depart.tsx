@@ -6,6 +6,7 @@ import { api, qs, useSave } from '@/lib/api';
 import { useSiteId } from '@/lib/hooks';
 import { n2 } from '@/lib/payout';
 import { chip, tone } from '@/lib/tones';
+import { WorkerCard } from './WorkerCard';
 import { DataTable, type Column } from '@/components/DataTable';
 import { DateInput } from '@/components/DateInput';
 import { Empty, Field, Loading, Modal, Spinner, cx } from '@/components/ui';
@@ -28,6 +29,8 @@ export default function Depart() {
   const [amt, setAmt] = useState<Record<string, string>>({});
   const [open, setOpen] = useState(false);
   const [att, setAtt] = useState(false);
+  const [card, setCard] = useState<Row | null>(null);
+  const [payOne, setPayOne] = useState<Row | null>(null);
   const [rules, setRules] = useState(false);
   const [rateBox, setRateBox] = useState(false);
   useEffect(() => { setSel([]); setAmt({}); }, [month, agencyId, siteId]);
@@ -47,7 +50,7 @@ export default function Depart() {
 
   const cols: Column<Row>[] = [
     { key: 'pin', header: 'ID', cell: (w) => (w.device_pin ? <span className="inline-block min-w-[2rem] rounded bg-slate-800 px-1.5 text-center text-[11px] font-bold text-white">{w.device_pin}</span> : '—'), sort: (w) => (w.device_pin ? Number(w.device_pin) || w.device_pin : null), text: (w) => w.device_pin ?? '', className: 'text-center', groupable: false },
-    { key: 'name', header: 'Name', cell: (w) => <><b className="text-slate-900">{w.name}</b> <span className="text-[10px] text-slate-400">{w.code}</span></>, sort: (w) => w.name, text: (w) => w.name, groupable: false },
+    { key: 'name', header: 'Name', cell: (w) => <button className="text-left hover:underline" title="Open pay history and attendance" onClick={(e) => { e.stopPropagation(); setCard(w); }}><b className="text-brand-800">{w.name}</b> <span className="text-[10px] text-slate-400">{w.code}</span></button>, sort: (w) => w.name, text: (w) => w.name, groupable: false },
     { key: 'agency', header: 'Agency', cell: (w) => <span className={cx(chip, tone(w.agency_name))}>{w.agency_name}</span>, sort: (w) => w.agency_name, text: (w) => w.agency_name },
     { key: 'present', groupable: false, header: 'Days', cell: (w) => <b className="text-emerald-800">{w.present}</b>, sort: (w) => w.present, className: 'text-right', total: (x) => sumBy(x, (w) => w.present) },
     { key: 'hours', groupable: false, header: 'Hours', cell: (w) => n2(w.hours), sort: (w) => w.hours, className: 'text-right', total: (x) => n2(sumBy(x, (w) => w.hours)) },
@@ -111,6 +114,8 @@ export default function Depart() {
       {rateBox && <RateDialog rows={(q.data?.rows ?? []).filter((w) => sel.includes(w.id))} onClose={() => setRateBox(false)} />}
       {rules && agency && <RulesDialog agency={agency} onClose={() => setRules(false)} />}
       {att && q.data && <AttendanceView rows={sel.length ? rows.filter((w) => sel.includes(w.id)) : rows} months={q.data.months} dayHours={dh} onClose={() => setAtt(false)} />}
+      {card && <WorkerCard worker={card} onClose={() => setCard(null)} onPay={(w) => { setCard(null); setPayOne(w); }} />}
+      {payOne && <PaySummary rows={[payOne]} pay={(w) => Math.max(0, w.balance)} siteId={siteId} dayHours={dh} onClose={() => setPayOne(null)} onDone={() => setPayOne(null)} />}
     </div>
   );
 }

@@ -158,6 +158,23 @@ export default async function departRoutes(app: FastifyInstance) {
     return { day_hours: dayHours, agencies, months, from, to, rows };
   });
 
+  /** One worker's payments: his share of every Depart payment, plus direct payments to him, newest first. */
+  app.get('/api/depart/worker/:id/payments', async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    requireAdmin(req);
+    const id = parse(z.string().uuid(), req.params.id);
+    return sql`select * from (
+        select p.id, to_char(p.pay_date, 'YYYY-MM-DD') as pay_date, to_char(p.period_from, 'YYYY-MM-DD') as period_from, to_char(p.period_to, 'YYYY-MM-DD') as period_to,
+          p.mode, p.reference, p.note, l.amount::float as amount, p.amount::float as total, (select count(*)::int from payment_lines x where x.payment_id = p.id) as people, u.name as by_name, p.created_at
+        from payment_lines l join payments p on p.id = l.payment_id left join users u on u.id = p.created_by
+        where l.worker_id = ${id} and not p.is_deleted
+        union all
+        select p.id, to_char(p.pay_date, 'YYYY-MM-DD'), to_char(p.period_from, 'YYYY-MM-DD'), to_char(p.period_to, 'YYYY-MM-DD'),
+          p.mode, p.reference, p.note, p.amount::float, p.amount::float, 1, u.name, p.created_at
+        from payments p left join users u on u.id = p.created_by
+        where p.worker_id = ${id} and not p.is_deleted and not exists (select 1 from payment_lines x where x.payment_id = p.id)
+      ) t order by pay_date desc, created_at desc limit 500`;
+  });
+
   app.post('/api/depart/pay', async (req) => {
     requireAdmin(req);
     const b = parse(z.object({

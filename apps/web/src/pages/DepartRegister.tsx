@@ -10,6 +10,7 @@ import { downloadCsv } from '@/lib/files';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Empty, Loading, cx } from '@/components/ui';
 import { AttendanceView, PaySummary, RateDialog, type Row } from './Depart';
+import { WorkerCard } from './WorkerCard';
 
 const sumBy = (rows: Row[], f: (r: Row) => number) => rows.reduce((s, r) => s + (Number(f(r)) || 0), 0);
 const monthOptions = () => { const out: { v: string; l: string }[] = []; const t = todayIST(); for (let i = 0; i < 12; i++) { const d = new Date(Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1 - i, 1)); out.push({ v: d.toISOString().slice(0, 7), l: d.toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }) }); } return out; };
@@ -33,6 +34,7 @@ export default function DepartRegister() {
   const [pay, setPay] = useState<Row[] | null>(null);
   const [att, setAtt] = useState<Row[] | null>(null);
   const [rate, setRate] = useState<Row[] | null>(null);
+  const [card, setCard] = useState<Row | null>(null);
   useEffect(() => setSel([]), [month, agencyId, siteId]);
   const dh = q.data?.day_hours ?? 10;
   const rows = (q.data?.rows ?? []).filter((w) => !onlyDue || w.balance > 0);
@@ -53,7 +55,7 @@ export default function DepartRegister() {
       ),
     },
     { key: 'pin', header: 'ID', className: 'text-center', cell: (w) => (w.device_pin ? <span className="inline-block min-w-[2rem] rounded bg-slate-800 px-1.5 text-center text-[11px] font-bold text-white">{w.device_pin}</span> : ''), sort: (w) => Number(w.device_pin) || 1e9, text: (w) => w.device_pin ?? '', groupable: false },
-    { key: 'name', header: 'Name', cell: (w) => <span className="font-medium text-slate-900">{w.name} <span className="text-[10px] font-normal text-slate-400">{w.code}</span></span>, sort: (w) => w.name, text: (w) => w.name, groupable: false },
+    { key: 'name', header: 'Name', cell: (w) => <button className="text-left font-semibold text-brand-800 hover:underline" title="Open pay history and attendance" onClick={(e) => { e.stopPropagation(); setCard(w); }}>{w.name} <span className="text-[10px] font-normal text-slate-400">{w.code}</span></button>, sort: (w) => w.name, text: (w) => w.name, groupable: false },
     { key: 'gender', header: 'M/F', className: 'text-center', cell: (w) => (w.gender ? <span className={cx('rounded px-1 text-[10px] font-bold', w.gender === 'female' ? 'bg-pink-50 text-pink-700' : 'bg-sky-50 text-sky-700')}>{w.gender === 'female' ? 'F' : 'M'}</span> : dash), sort: (w) => w.gender ?? '', text: (w) => (w.gender === 'female' ? 'F' : w.gender ? 'M' : '') },
     { key: 'agency', header: 'Agency', cell: (w) => <span className={cx(chip, tone(w.agency_name))}>{w.agency_name}</span>, sort: (w) => w.agency_name, text: (w) => w.agency_name },
     { key: 'mobile', header: 'Mobile', cell: (w) => w.mobile || dash, text: (w) => w.mobile ?? '', hidden: true, groupable: false },
@@ -147,6 +149,7 @@ export default function DepartRegister() {
       {att && q.data && <AttendanceView rows={att} months={q.data.months} dayHours={dh} onClose={() => setAtt(null)} />}
       {pay && <PaySummary rows={pay} pay={(w) => Math.max(0, w.balance)} siteId={siteId} dayHours={dh} onClose={() => setPay(null)} onDone={() => { setPay(null); setSel([]); }} />}
       {rate && <RateDialog rows={rate} onClose={() => setRate(null)} />}
+      {card && <WorkerCard worker={card} onClose={() => setCard(null)} onPay={(w) => { setCard(null); setPay([w]); }} />}
     </div>
   );
 }
