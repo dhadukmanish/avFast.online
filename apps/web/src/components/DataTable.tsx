@@ -19,6 +19,8 @@ export interface Column<T> {
   hidden?: boolean;
   /** Grid mode: can be dragged to the group panel (default: when it has a text/sort value). */
   groupable?: boolean;
+  /** Phone card view: false = leave this column out of the card (e.g. day-by-day columns). */
+  card?: boolean;
 }
 type Filter = { key: string; label: string; op: 'eq' | 'ne' | 'has'; value: string };
 
@@ -138,6 +140,16 @@ export function DataTable<T extends { id: string }>({ rows, columns: allColumns,
   // Full screen: the table alone over the whole screen (Esc to come back).
   const [full, setFull] = useState(false);
   const fit = useFitHeight(found || grid ? 40 : 16, !!grid && !full);
+  // Phones: grid rows become cards (label : value), easier to read than a wide table.
+  const [mobile, setMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches);
+  useEffect(() => {
+    const m = window.matchMedia('(max-width: 767px)');
+    const on = () => setMobile(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  const [cardLimit, setCardLimit] = useState(60);
+  const cards = !!grid && mobile && !full;
   useEffect(() => {
     if (!full) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.fixed.z-50') && setFull(false);
@@ -150,7 +162,7 @@ export function DataTable<T extends { id: string }>({ rows, columns: allColumns,
     <div className={full ? 'fixed inset-0 z-40 flex flex-col bg-canvas p-2 sm:p-3' : undefined}>
       {grid && (
         <div className="mb-0 flex flex-wrap items-center gap-2 rounded-t-xl border border-b-0 border-line bg-white px-2 py-1.5 print:hidden">
-          <div className={cx('flex min-h-[30px] min-w-[220px] flex-1 items-center gap-2 rounded-md border border-dashed px-2 text-xs', dragOver ? 'border-brand-500 bg-brand-50' : 'border-slate-300 text-slate-400')}
+          <div className={cx('hidden min-h-[30px] min-w-[220px] flex-1 items-center gap-2 rounded-md border border-dashed px-2 text-xs md:flex', dragOver ? 'border-brand-500 bg-brand-50' : 'border-slate-300 text-slate-400')}
             onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
             onDrop={(e) => { e.preventDefault(); setDragOver(false); const k = e.dataTransfer.getData('text/col'); if (k) { setGroupKey(k); setClosed(new Set()); } }}>
             <Layers className="h-3.5 w-3.5 shrink-0" />
@@ -160,7 +172,7 @@ export function DataTable<T extends { id: string }>({ rows, columns: allColumns,
               <option value="">No group</option>{allColumns.filter(canGroup).map((c) => <option key={c.key} value={c.key}>{label(c)}</option>)}
             </select>
           </div>
-          <label className="relative"><Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" /><input className="h-[30px] w-52 rounded-md border border-slate-300 pl-7 pr-2 text-xs outline-none focus:border-brand-400" placeholder="Quick search grid" value={quick} onChange={(e) => setQuick(e.target.value)} /></label>
+          <label className="relative flex-1 md:flex-none"><Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" /><input className="h-[30px] w-full rounded-md border border-slate-300 pl-7 pr-2 text-xs outline-none focus:border-brand-400 md:w-52" placeholder="Quick search grid" value={quick} onChange={(e) => setQuick(e.target.value)} /></label>
           <div className="relative">
             <button type="button" className="grid-btn" title="Show / hide columns" onClick={(e) => { e.stopPropagation(); setChooser(!chooser); }}><Columns3 className="h-4 w-4" /></button>
             {chooser && (
@@ -197,7 +209,8 @@ export function DataTable<T extends { id: string }>({ rows, columns: allColumns,
           <span className="text-slate-400">{shown.length} of {rows.length}</span>
         </div>
       )}
-      <div ref={fit.ref} style={fit.style} className={cx('border border-line bg-white', grid ? 'overflow-auto rounded-b-xl' : 'rounded-xl', full ? 'min-h-0 flex-1 overflow-auto' : grid ? (fit.style ? '' : 'max-h-[calc(100vh-250px)]') : 'overflow-x-auto')}>
+      {cards && <CardList rows={shown} columns={columns} limit={cardLimit} onMore={() => setCardLimit((n) => n + 60)} sel={sel} onToggle={onSelect ? toggle : undefined} onRowClick={onRowClick} label={label} rowClass={rowClass} empty={empty} />}
+      <div ref={fit.ref} style={fit.style} className={cx('border border-line bg-white', cards && 'hidden', grid ? 'overflow-auto rounded-b-xl' : 'rounded-xl', full ? 'min-h-0 flex-1 overflow-auto' : grid ? (fit.style ? '' : 'max-h-[calc(100vh-250px)]') : 'overflow-x-auto')}>
         <table className={cx('border-separate border-spacing-0 tabular-nums text-slate-900', grid ? 'w-full text-[13px]' : dense ? 'w-full text-xs' : 'w-full text-sm')}>
           <thead className="sticky top-0 z-[1]">
             <tr>
@@ -282,4 +295,45 @@ export function DataTable<T extends { id: string }>({ rows, columns: allColumns,
 
 function Item({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return <button className="block w-full px-3 py-1.5 text-left hover:bg-slate-100" onClick={onClick}>{children}</button>;
+}
+
+/** Phone view of a grid: one card per row; ID / name / date on top, the other columns as label : value. */
+function CardList<T extends { id: string }>({ rows, columns, limit, onMore, sel, onToggle, onRowClick, label, rowClass, empty }: {
+  rows: T[]; columns: Column<T>[]; limit: number; onMore: () => void; sel: Set<string>; onToggle?: (id: string) => void;
+  onRowClick?: (r: T) => void; label: (c: Column<T>) => string; rowClass?: (r: T) => string | undefined; empty?: ReactNode;
+}) {
+  const HEAD = ['pin', 'name', 'worker', 'date', 'to'];
+  const head = columns.filter((c) => HEAD.includes(c.key));
+  const body = columns.filter((c) => !HEAD.includes(c.key) && c.card !== false && !/^d\d{4}-/.test(c.key) && c.key !== 'fix');
+  const totals = columns.filter((c) => c.total && c.card !== false && !/^d\d{4}-/.test(c.key));
+  if (!rows.length) return <div className="rounded-b-xl border border-line bg-white">{empty}</div>;
+  return (
+    <div className="space-y-2 rounded-b-xl border border-t-0 border-line bg-slate-100 p-2">
+      {rows.slice(0, limit).map((r) => (
+        <div key={r.id} onClick={() => onRowClick?.(r)} className={cx('rounded-xl border bg-white p-3 shadow-sm', sel.has(r.id) ? 'border-brand-400 ring-2 ring-brand-200' : 'border-slate-200', onRowClick && 'cursor-pointer active:bg-slate-50', rowClass?.(r))}>
+          <div className="flex items-center gap-2">
+            {onToggle && <input type="checkbox" className="h-5 w-5" checked={sel.has(r.id)} onClick={(e) => e.stopPropagation()} onChange={() => onToggle(r.id)} aria-label="Select" />}
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-[15px] font-semibold text-slate-900">{head.map((c) => <span key={c.key} className="min-w-0">{c.cell(r)}</span>)}</div>
+          </div>
+          {body.length > 0 && (
+            <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-slate-100 pt-2 text-[13px]">
+              {body.map((c) => (
+                <div key={c.key} className="min-w-0">
+                  <dt className="text-[11px] text-slate-500">{label(c)}</dt>
+                  <dd className="truncate font-medium text-slate-900" onClick={(e) => e.stopPropagation()}>{c.cell(r)}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
+      ))}
+      {rows.length > limit && <button className="btn-secondary w-full" onClick={onMore}>Show more ({rows.length - limit} left)</button>}
+      {totals.length > 0 && (
+        <div className="rounded-xl border-2 border-brand-300 bg-brand-100 p-3 text-brand-900">
+          <div className="mb-1 text-xs font-semibold">Total · {rows.length}</div>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[13px]">{totals.map((c) => <div key={c.key}><dt className="text-[11px] opacity-70">{label(c)}</dt><dd className="font-bold">{c.total!(rows)}</dd></div>)}</dl>
+        </div>
+      )}
+    </div>
+  );
 }

@@ -69,17 +69,19 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: {
   }, [open, onClose]);
   if (!open) return null;
   const w = { sm: 'sm:max-w-sm', md: 'sm:max-w-lg', lg: 'sm:max-w-2xl', xl: 'sm:max-w-5xl', full: 'sm:max-w-[96vw]' }[size];
+  const big = size === 'xl' || size === 'full';
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={cx('flex max-h-[92vh] w-full flex-col rounded-t-xl bg-white shadow-fluent28 sm:rounded-lg', w)}>
-        <div className="flex items-center justify-between px-5 pb-2 pt-4">
-          <h3 className="text-lg font-semibold text-slate-900">{title}</h3>
-          <button className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100" onClick={onClose} aria-label="Close">
+    // Opens from the top edge of the screen (bottom sheet on phones).
+    <div className={cx('fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 sm:items-start sm:px-4', big ? 'sm:pt-2' : 'sm:pt-[6vh]')} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={cx('flex w-full flex-col overflow-hidden rounded-t-xl bg-white shadow-fluent28 sm:rounded-lg', big ? 'max-h-[96vh] sm:max-h-[calc(100vh-1rem)]' : 'max-h-[92vh]', w)}>
+        <div className="flex items-center justify-between gap-3 bg-brand-700 px-5 py-2.5 text-white">
+          <h3 className="min-w-0 text-base font-semibold text-white sm:text-lg [&_.text-brand-700]:text-white [&_.text-slate-400]:!text-white/60 [&_.text-slate-500]:!text-white/75 [&_.text-slate-600]:!text-white/80">{title}</h3>
+          <button className="shrink-0 rounded-lg p-1.5 text-white/80 hover:bg-white/15 hover:text-white" onClick={onClose} aria-label="Close">
             <X className="h-5 w-5" />
           </button>
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-3">{children}</div>
-        {footer && <div className="safe-bottom flex flex-wrap justify-end gap-2 px-5 pb-4 pt-3">{footer}</div>}
+        {footer && <div className="safe-bottom flex flex-wrap justify-end gap-2 border-t border-line bg-slate-50 px-5 pb-3 pt-3">{footer}</div>}
       </div>
     </div>,
     document.body,

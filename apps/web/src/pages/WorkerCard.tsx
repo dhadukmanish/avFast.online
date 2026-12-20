@@ -72,12 +72,12 @@ export function WorkerCard({ worker, onClose, onPay }: { worker: Row; onClose: (
   return (
     <Modal open onClose={onClose} size="full" title={
       <span className="flex flex-wrap items-center gap-2">
-        {w.device_pin && <span className="rounded bg-slate-800 px-2 py-0.5 text-sm font-bold text-white">{w.device_pin}</span>}
+        {w.device_pin && <span className="rounded bg-white px-2 py-0.5 text-sm font-bold text-brand-800">{w.device_pin}</span>}
         <span>{w.name}</span>
         <span className="text-sm font-normal text-slate-400">{w.code}</span>
         <span className={cx(chip, tone(w.agency_name))}>{w.agency_name}</span>
         <span className="rounded-md bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-800">₹{w.rate}/{w.basis === 'hour' ? 'hr' : 'day'}</span>
-        {w.mobile && <a href={`tel:${w.mobile}`} className="inline-flex items-center gap-1 text-sm font-normal text-brand-700"><Phone className="h-3.5 w-3.5" />{w.mobile}</a>}
+        {w.mobile && <a href={`tel:${w.mobile}`} className="inline-flex items-center gap-1 text-sm font-normal text-white/90 hover:text-white"><Phone className="h-3.5 w-3.5" />{w.mobile}</a>}
       </span>
     } footer={<>
       <span className="mr-auto self-center text-xs text-slate-500">History of the last 12 months</span>
