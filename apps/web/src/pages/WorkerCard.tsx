@@ -84,9 +84,9 @@ export function WorkerCard({ worker, onClose, onPay }: { worker: Row; onClose: (
       <button className="btn-secondary" onClick={onClose}>Close</button>
       {onPay && w.balance > 0 && <button className="btn-primary" onClick={() => onPay(w)}><IndianRupee className="h-4 w-4" /> Pay {money(w.balance)}</button>}
     </>}>
-      {q.isLoading ? <Loading /> : <div className="space-y-4">
+      {q.isLoading ? <Loading /> : <div className="space-y-2.5 text-[13px]">
         {/* Money at a glance */}
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4 lg:grid-cols-7">
           <Kpi label="Earned" value={money(w.earned)} tone="border-slate-300 bg-white text-slate-900" />
           <Kpi label="Paid" value={money(w.paid)} tone="border-emerald-200 bg-emerald-50 text-emerald-800" />
           <Kpi label="Remaining" value={money(w.balance)} tone={w.balance > 0 ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'} big />
@@ -96,54 +96,54 @@ export function WorkerCard({ worker, onClose, onPay }: { worker: Row; onClose: (
           <Kpi label={w.ruled ? 'OT hours' : 'Extra hours (over day)'} value={n2(w.ruled ? w.ot : (Object.values(w.att) as number[]).reduce((s, h) => s + Math.max(0, h - dh), 0))} tone="border-violet-200 bg-violet-50 text-violet-800" />
         </div>
 
-        <div className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-sm font-semibold">
-          <button className={cx('inline-flex items-center gap-1.5 rounded-md px-4 py-1.5', tab === 'pay' ? 'bg-white text-brand-700 shadow' : 'text-slate-600')} onClick={() => setTab('pay')}><Wallet className="h-4 w-4" /> Payment history</button>
-          <button className={cx('inline-flex items-center gap-1.5 rounded-md px-4 py-1.5', tab === 'att' ? 'bg-white text-brand-700 shadow' : 'text-slate-600')} onClick={() => setTab('att')}><CalendarDays className="h-4 w-4" /> Attendance</button>
+        <div className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-[13px] font-semibold">
+          <button className={cx('inline-flex items-center gap-1.5 rounded-md px-3 py-1', tab === 'pay' ? 'bg-white text-brand-700 shadow' : 'text-slate-600')} onClick={() => setTab('pay')}><Wallet className="h-4 w-4" /> Payment history</button>
+          <button className={cx('inline-flex items-center gap-1.5 rounded-md px-3 py-1', tab === 'att' ? 'bg-white text-brand-700 shadow' : 'text-slate-600')} onClick={() => setTab('att')}><CalendarDays className="h-4 w-4" /> Attendance</button>
         </div>
 
         {tab === 'pay' ? (
-          <div className="grid gap-4 xl:grid-cols-2">
+          <div className="grid gap-3 xl:grid-cols-2">
             {/* Month-wise */}
-            <section className="overflow-hidden rounded-xl border border-line">
-              <div className="border-b border-line bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800">Month-wise</div>
-              <table className="w-full text-sm tabular-nums">
+            <section className="overflow-hidden rounded-lg border border-line">
+              <div className="border-b border-line bg-slate-50 px-3 py-1 text-[13px] font-semibold text-slate-800">Month-wise</div>
+              <table className="w-full text-[13px] tabular-nums">
                 <thead className="bg-brand-700 text-xs text-white"><tr>
-                  <th className="px-3 py-2 text-left font-semibold">Month</th><th className="px-3 py-2 text-right font-semibold">Days</th><th className="px-3 py-2 text-right font-semibold">Earned</th>
-                  <th className="px-3 py-2 text-right font-semibold">Paid</th><th className="px-3 py-2 text-right font-semibold">Remaining</th><th className="px-3 py-2 text-left font-semibold">Status</th>
+                  <th className="px-2.5 py-1 text-left font-semibold">Month</th><th className="px-2.5 py-1 text-right font-semibold">Days</th><th className="px-2.5 py-1 text-right font-semibold">Earned</th>
+                  <th className="px-2.5 py-1 text-right font-semibold">Paid</th><th className="px-2.5 py-1 text-right font-semibold">Remaining</th><th className="px-2.5 py-1 text-left font-semibold">Status</th>
                 </tr></thead>
                 <tbody>{months.map((m, i) => (
                   <tr key={m.from} className={cx('cursor-pointer border-t border-slate-100 hover:bg-amber-50', i % 2 && 'bg-slate-50/60')} onClick={() => { setMFrom(m.from); setTab('att'); }} title="See this month's attendance">
-                    <td className="px-3 py-2 font-semibold text-slate-900">{m.label}</td>
-                    <td className="px-3 py-2 text-right">{m.present} <span className="text-xs text-slate-400">({n2(m.days)})</span></td>
-                    <td className="px-3 py-2 text-right">{money(m.earned)}</td>
-                    <td className="px-3 py-2 text-right text-emerald-800">{m.paid ? money(m.paid) : '—'}</td>
-                    <td className={cx('px-3 py-2 text-right font-bold', m.balance > 0 ? 'text-red-700' : 'text-emerald-700')}>{money(m.balance)}</td>
-                    <td className="px-3 py-2"><span className={cx(chip, m.balance <= 0 ? 'bg-emerald-100 text-emerald-800' : m.paid > 0 ? 'bg-amber-100 text-amber-900' : 'bg-red-100 text-red-700')}>{m.balance <= 0 ? 'Paid' : m.paid > 0 ? 'Part paid' : 'Unpaid'}</span></td>
+                    <td className="px-2.5 py-1 font-semibold text-slate-900">{m.label}</td>
+                    <td className="px-2.5 py-1 text-right">{m.present} <span className="text-xs text-slate-400">({n2(m.days)})</span></td>
+                    <td className="px-2.5 py-1 text-right">{money(m.earned)}</td>
+                    <td className="px-2.5 py-1 text-right text-emerald-800">{m.paid ? money(m.paid) : '—'}</td>
+                    <td className={cx('px-2.5 py-1 text-right font-bold', m.balance > 0 ? 'text-red-700' : 'text-emerald-700')}>{money(m.balance)}</td>
+                    <td className="px-2.5 py-1"><span className={cx(chip, m.balance <= 0 ? 'bg-emerald-100 text-emerald-800' : m.paid > 0 ? 'bg-amber-100 text-amber-900' : 'bg-red-100 text-red-700')}>{m.balance <= 0 ? 'Paid' : m.paid > 0 ? 'Part paid' : 'Unpaid'}</span></td>
                   </tr>
                 ))}</tbody>
                 <tfoot><tr className="border-t-2 border-brand-300 bg-brand-100 font-bold text-brand-900">
-                  <td className="px-3 py-2">Total</td><td className="px-3 py-2 text-right">{w.present}</td><td className="px-3 py-2 text-right">{money(w.earned)}</td>
-                  <td className="px-3 py-2 text-right">{money(w.paid)}</td><td className="px-3 py-2 text-right">{money(w.balance)}</td><td />
+                  <td className="px-2.5 py-1">Total</td><td className="px-2.5 py-1 text-right">{w.present}</td><td className="px-2.5 py-1 text-right">{money(w.earned)}</td>
+                  <td className="px-2.5 py-1 text-right">{money(w.paid)}</td><td className="px-2.5 py-1 text-right">{money(w.balance)}</td><td />
                 </tr></tfoot>
               </table>
             </section>
             {/* Every payment */}
-            <section className="overflow-hidden rounded-xl border border-line">
-              <div className="flex items-center border-b border-line bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800">Payments given <span className="ml-auto text-xs font-normal text-slate-500">{pays.data?.length ?? 0} entries · {money(totalPaid)}</span></div>
+            <section className="overflow-hidden rounded-lg border border-line">
+              <div className="flex items-center border-b border-line bg-slate-50 px-2.5 py-1 text-sm font-semibold text-slate-800">Payments given <span className="ml-auto text-xs font-normal text-slate-500">{pays.data?.length ?? 0} entries · {money(totalPaid)}</span></div>
               {pays.isLoading ? <Loading /> : !pays.data?.length ? <div className="p-6 text-center text-sm text-slate-500">No payment yet.</div> : (
-                <div className="max-h-[55vh] overflow-auto">
-                  <table className="w-full text-sm tabular-nums">
+                <div className="max-h-[62vh] overflow-auto">
+                  <table className="w-full text-[13px] tabular-nums">
                     <thead className="sticky top-0 bg-brand-700 text-xs text-white"><tr>
-                      <th className="px-3 py-2 text-left font-semibold">Date</th><th className="px-3 py-2 text-left font-semibold">For month</th><th className="px-3 py-2 text-left font-semibold">Mode</th>
-                      <th className="px-3 py-2 text-left font-semibold">Ref / note</th><th className="px-3 py-2 text-right font-semibold">Amount</th>
+                      <th className="px-2.5 py-1 text-left font-semibold">Date</th><th className="px-2.5 py-1 text-left font-semibold">For month</th><th className="px-2.5 py-1 text-left font-semibold">Mode</th>
+                      <th className="px-2.5 py-1 text-left font-semibold">Ref / note</th><th className="px-2.5 py-1 text-right font-semibold">Amount</th>
                     </tr></thead>
                     <tbody>{pays.data.map((p, i) => (
                       <tr key={p.id} className={cx('border-t border-slate-100', i % 2 && 'bg-slate-50/60')}>
-                        <td className="px-3 py-2 font-medium text-slate-900">{fmtDate(p.pay_date)}</td>
-                        <td className="px-3 py-2"><span className="rounded bg-amber-50 px-1.5 text-xs font-semibold text-amber-900">{monthOf(p.period_from)}</span></td>
-                        <td className="px-3 py-2"><span className={cx(chip, MODE_TONE[p.mode] ?? 'bg-slate-100 text-slate-700')}>{MODES[p.mode] ?? p.mode}</span></td>
-                        <td className="px-3 py-2 text-xs text-slate-500">{[p.reference, p.note].filter(Boolean).join(' · ') || (p.people > 1 ? `with ${p.people - 1} others` : '—')}</td>
-                        <td className="px-3 py-2 text-right font-bold text-emerald-800">{money(p.amount)}</td>
+                        <td className="px-2.5 py-1 font-medium text-slate-900">{fmtDate(p.pay_date)}</td>
+                        <td className="px-2.5 py-1"><span className="rounded bg-amber-50 px-1.5 text-xs font-semibold text-amber-900">{monthOf(p.period_from)}</span></td>
+                        <td className="px-2.5 py-1"><span className={cx(chip, MODE_TONE[p.mode] ?? 'bg-slate-100 text-slate-700')}>{MODES[p.mode] ?? p.mode}</span></td>
+                        <td className="px-2.5 py-1 text-xs text-slate-500">{[p.reference, p.note].filter(Boolean).join(' · ') || (p.people > 1 ? `with ${p.people - 1} others` : '—')}</td>
+                        <td className="px-2.5 py-1 text-right font-bold text-emerald-800">{money(p.amount)}</td>
                       </tr>
                     ))}</tbody>
                   </table>
@@ -152,15 +152,15 @@ export function WorkerCard({ worker, onClose, onPay }: { worker: Row; onClose: (
             </section>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-2">
             <div className="flex flex-wrap gap-1.5">{months.map((m) => (
-              <button key={m.from} onClick={() => setMFrom(m.from)} className={cx('rounded-lg border px-3 py-1.5 text-left text-sm transition', cur?.from === m.from ? 'border-brand-600 bg-brand-600 text-white shadow' : 'border-slate-300 bg-white text-slate-700 hover:border-brand-400')}>
+              <button key={m.from} onClick={() => setMFrom(m.from)} className={cx('rounded-lg border px-2.5 py-[3px] text-left text-sm transition', cur?.from === m.from ? 'border-brand-600 bg-brand-600 text-white shadow' : 'border-slate-300 bg-white text-slate-700 hover:border-brand-400')}>
                 <div className="font-semibold">{m.label}</div>
                 <div className={cx('text-[11px]', cur?.from === m.from ? 'text-white/80' : 'text-slate-500')}>{m.present} days · {n2(m.hours)} h</div>
               </button>
             ))}</div>
             {cur && <>
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-9">
+              <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 lg:grid-cols-9">
                 <Kpi small label="Present" value={String(cur.present)} tone="border-emerald-200 bg-emerald-50 text-emerald-800" />
                 <Kpi small label="Full days" value={String(count('full'))} tone="border-emerald-200 bg-white text-emerald-800" />
                 <Kpi small label="Short days" value={String(count('short'))} tone="border-amber-200 bg-white text-amber-800" />
@@ -171,30 +171,30 @@ export function WorkerCard({ worker, onClose, onPay }: { worker: Row; onClose: (
                 <Kpi small label={`Pay days ÷${dh}`} value={n2(cur.days)} tone="border-brand-200 bg-brand-50 text-brand-800" />
                 <Kpi small label="Earned" value={money(cur.earned)} tone="border-slate-300 bg-white text-slate-900" />
               </div>
-              <div className="max-h-[52vh] overflow-auto rounded-xl border border-line">
-                <table className="w-full text-sm tabular-nums">
+              <div className="max-h-[60vh] overflow-auto rounded-lg border border-line">
+                <table className="w-full text-[13px] tabular-nums">
                   <thead className="sticky top-0 z-[1] bg-brand-700 text-xs text-white"><tr>
-                    <th className="px-3 py-2 text-left font-semibold">Date</th><th className="px-3 py-2 text-left font-semibold">Day</th><th className="px-3 py-2 text-center font-semibold">IN</th>
-                    <th className="px-3 py-2 text-center font-semibold">OUT</th><th className="px-3 py-2 text-right font-semibold">Hours</th><th className="px-3 py-2 text-right font-semibold">{w.ruled ? 'OT' : 'Extra'}</th>
-                    <th className="px-3 py-2 text-left font-semibold">Status</th><th className="px-3 py-2 text-left font-semibold">Note</th>
+                    <th className="px-2.5 py-1 text-left font-semibold">Date</th><th className="px-2.5 py-1 text-left font-semibold">Day</th><th className="px-2.5 py-1 text-center font-semibold">IN</th>
+                    <th className="px-2.5 py-1 text-center font-semibold">OUT</th><th className="px-2.5 py-1 text-right font-semibold">Hours</th><th className="px-2.5 py-1 text-right font-semibold">{w.ruled ? 'OT' : 'Extra'}</th>
+                    <th className="px-2.5 py-1 text-left font-semibold">Status</th><th className="px-2.5 py-1 text-left font-semibold">Note</th>
                   </tr></thead>
                   <tbody>{days.map((d) => (
                     <tr key={d.date} className={cx('border-t border-slate-100', KIND[d.kind].row, d.wd === 0 && d.kind !== 'absent' && 'bg-amber-50/40')}>
-                      <td className={cx('px-3 py-1.5 font-medium', d.date === today ? 'text-brand-700' : 'text-slate-900')}>{fmtDate(d.date)}</td>
-                      <td className="px-3 py-1.5"><span className={cx('rounded px-1.5 text-[11px] font-semibold', d.wd === 0 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600')}>{WD[d.wd]}</span></td>
-                      <td className="px-3 py-1.5 text-center">{d.inT ? <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-800">{d.inT}</span> : <span className="text-slate-300">—</span>}</td>
-                      <td className="px-3 py-1.5 text-center">{d.outT ? <span className="rounded bg-sky-50 px-1.5 py-0.5 font-semibold text-sky-800">{d.outT}</span> : d.noOut ? <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">missing</span> : <span className="text-slate-300">—</span>}</td>
-                      <td className="px-3 py-1.5 text-right font-bold">{d.hours ? n2(d.hours) : <span className="font-normal text-slate-300">—</span>}</td>
-                      <td className="px-3 py-1.5 text-right">{(w.ruled ? d.ot : Math.max(0, d.hours - dh)) > 0 ? <span className="rounded bg-violet-100 px-1.5 font-semibold text-violet-800">+{n2(w.ruled ? d.ot : d.hours - dh)}</span> : <span className="text-slate-300">—</span>}</td>
-                      <td className="px-3 py-1.5">{KIND[d.kind].label && <span className={cx(chip, KIND[d.kind].badge)}>{KIND[d.kind].label}</span>}</td>
-                      <td className="px-3 py-1.5 text-xs text-slate-500">{d.notes.join(' · ')}</td>
+                      <td className={cx('px-2.5 py-[3px] font-medium', d.date === today ? 'text-brand-700' : 'text-slate-900')}>{fmtDate(d.date)}</td>
+                      <td className="px-2.5 py-[3px]"><span className={cx('rounded px-1.5 text-[11px] font-semibold', d.wd === 0 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600')}>{WD[d.wd]}</span></td>
+                      <td className="px-2.5 py-[3px] text-center">{d.inT ? <span className="rounded bg-emerald-50 px-1.5 font-semibold text-emerald-800">{d.inT}</span> : <span className="text-slate-300">—</span>}</td>
+                      <td className="px-2.5 py-[3px] text-center">{d.outT ? <span className="rounded bg-sky-50 px-1.5 font-semibold text-sky-800">{d.outT}</span> : d.noOut ? <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">missing</span> : <span className="text-slate-300">—</span>}</td>
+                      <td className="px-2.5 py-[3px] text-right font-bold">{d.hours ? n2(d.hours) : <span className="font-normal text-slate-300">—</span>}</td>
+                      <td className="px-2.5 py-[3px] text-right">{(w.ruled ? d.ot : Math.max(0, d.hours - dh)) > 0 ? <span className="rounded bg-violet-100 px-1.5 font-semibold text-violet-800">+{n2(w.ruled ? d.ot : d.hours - dh)}</span> : <span className="text-slate-300">—</span>}</td>
+                      <td className="px-2.5 py-[3px]">{KIND[d.kind].label && <span className={cx(chip, KIND[d.kind].badge)}>{KIND[d.kind].label}</span>}</td>
+                      <td className="px-2.5 py-[3px] text-xs text-slate-500">{d.notes.filter((n) => n !== 'set by hand').join(' · ')}</td>
                     </tr>
                   ))}</tbody>
                   <tfoot className="sticky bottom-0"><tr className="border-t-2 border-brand-300 bg-brand-100 font-bold text-brand-900">
-                    <td className="px-3 py-2" colSpan={4}>{cur.label} · {cur.present} days present</td>
-                    <td className="px-3 py-2 text-right">{n2(cur.hours)}</td>
-                    <td className="px-3 py-2 text-right">{n2(w.ruled ? cur.ot : extra)}</td>
-                    <td className="px-3 py-2" colSpan={2}>Pay days {n2(cur.days)} · {money(cur.earned)}</td>
+                    <td className="px-2.5 py-1" colSpan={4}>{cur.label} · {cur.present} days present</td>
+                    <td className="px-2.5 py-1 text-right">{n2(cur.hours)}</td>
+                    <td className="px-2.5 py-1 text-right">{n2(w.ruled ? cur.ot : extra)}</td>
+                    <td className="px-2.5 py-1" colSpan={2}>Pay days {n2(cur.days)} · {money(cur.earned)}</td>
                   </tr></tfoot>
                 </table>
               </div>
@@ -209,9 +209,9 @@ export function WorkerCard({ worker, onClose, onPay }: { worker: Row; onClose: (
 
 function Kpi({ label, value, tone, big, small }: { label: string; value: string; tone: string; big?: boolean; small?: boolean }) {
   return (
-    <div className={cx('rounded-xl border px-3', small ? 'py-1.5' : 'py-2.5', tone)}>
-      <div className={cx('font-medium opacity-80', small ? 'text-[10px]' : 'text-xs')}>{label}</div>
-      <div className={cx('font-bold tabular-nums', big ? 'text-2xl' : small ? 'text-base' : 'text-xl')}>{value}</div>
+    <div className={cx('rounded-lg border px-2.5', small ? 'py-1' : 'py-1.5', tone)}>
+      <div className={cx('font-medium leading-tight opacity-80', small ? 'text-[10px]' : 'text-[11px]')}>{label}</div>
+      <div className={cx('font-bold leading-tight tabular-nums', big ? 'text-xl' : small ? 'text-sm' : 'text-lg')}>{value}</div>
     </div>
   );
 }
