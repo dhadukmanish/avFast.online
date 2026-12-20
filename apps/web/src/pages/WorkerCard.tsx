@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, IndianRupee, Phone, Wallet } from 'lucide-react';
+import { CalendarDays, Download, IndianRupee, MessageCircle, Phone, Send, Wallet } from 'lucide-react';
 import { dateRange, fmtDate, money, todayIST } from '@afb/shared';
-import { api, qs } from '@/lib/api';
+import { api, qs, useSave } from '@/lib/api';
+import { useAuth } from '@/lib/store';
+import { drawSlip, guMonth } from '@/lib/slip';
 import { useSiteId } from '@/lib/hooks';
 import { n2 } from '@/lib/payout';
 import { chip, tone } from '@/lib/tones';
-import { Loading, Modal, cx } from '@/components/ui';
+import { Field, Loading, Modal, Spinner, cx } from '@/components/ui';
 import type { Row } from './Depart';
 
 type Pay = { id: string; pay_date: string; period_from: string | null; period_to: string | null; mode: string; reference: string | null; note: string | null; amount: number; total: number; people: number; by_name: string | null };
@@ -46,10 +48,10 @@ export function WorkerCard({ worker, onClose, onPay }: { worker: Row; onClose: (
   const today = todayIST();
   const totalPaid = (pays.data ?? []).reduce((s, p) => s + p.amount, 0);
 
-  const days: DayLine[] = useMemo(() => {
-    if (!cur) return [];
-    const end = cur.from.slice(0, 7) === today.slice(0, 7) ? cur.to : new Date(Date.UTC(Number(cur.from.slice(0, 4)), Number(cur.from.slice(5, 7)), 0)).toISOString().slice(0, 10);
-    return dateRange(cur.from, end).map((date) => {
+  const build = (m: typeof cur | undefined): DayLine[] => {
+    if (!m) return [];
+    const end = m.from.slice(0, 7) === today.slice(0, 7) ? m.to : new Date(Date.UTC(Number(m.from.slice(0, 4)), Number(m.from.slice(5, 7)), 0)).toISOString().slice(0, 10);
+    return dateRange(m.from, end).map((date) => {
       const raw = w.raw[date] ?? '';
       const [inT, outT] = raw ? raw.replace(' (no OUT)', '').split('–') : [null, null];
       const noOut = raw.includes('no OUT');
@@ -65,7 +67,9 @@ export function WorkerCard({ worker, onClose, onPay }: { worker: Row; onClose: (
       else kind = hours >= dh - 0.01 ? 'full' : 'short';
       return { date, wd: new Date(`${date}T00:00:00`).getDay(), inT: inT || null, outT: outT || null, noOut, hours, ot: x ? ot : 0, kind, notes: x?.n ?? [] };
     });
-  }, [cur?.from, w, dh, today]);
+  };
+  const days: DayLine[] = useMemo(() => build(cur), [cur?.from, w, dh, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [slip, setSlip] = useState(false);
   const count = (k: Kind) => days.filter((d) => d.kind === k).length;
   const extra = days.reduce((s, d) => s + (w.attx ? 0 : Math.max(0, d.hours - dh)), 0);
 
@@ -82,6 +86,7 @@ export function WorkerCard({ worker, onClose, onPay }: { worker: Row; onClose: (
     } footer={<>
       <span className="mr-auto self-center text-xs text-slate-500">History of the last 12 months</span>
       <button className="btn-secondary" onClick={onClose}>Close</button>
+      <button className="btn-secondary !border-emerald-300 !text-emerald-800" onClick={() => setSlip(true)} disabled={!months.length}><MessageCircle className="h-4 w-4" /> WhatsApp slip</button>
       {onPay && w.balance > 0 && <button className="btn-primary" onClick={() => onPay(w)}><IndianRupee className="h-4 w-4" /> Pay {money(w.balance)}</button>}
     </>}>
       {q.isLoading ? <Loading /> : <div className="space-y-2.5 text-[13px]">
@@ -203,6 +208,43 @@ export function WorkerCard({ worker, onClose, onPay }: { worker: Row; onClose: (
           </div>
         )}
       </div>}
+      {slip && <SlipDialog w={w} months={months} build={build} pays={pays.data ?? []} dh={dh} start={cur?.from} onClose={() => setSlip(false)} />}
+    </Modal>
+  );
+}
+
+/** Picture slip of one month for the worker, sent on WhatsApp (a number can be typed and saved). */
+function SlipDialog({ w, months, build, pays, dh, start, onClose }: { w: Row; months: Row['months']; build: (m: Row['months'][number]) => DayLine[]; pays: Pay[]; dh: number; start?: string; onClose: () => void }) {
+  const site = useAuth((s) => s.session?.main_site?.name) ?? '';
+  const [mFrom, setMFrom] = useState(start ?? months[0]?.from);
+  const m = months.find((x) => x.from === mFrom) ?? months[0];
+  const [mobile, setMobile] = useState(w.mobile ?? '');
+  const [save, setSave] = useState(!w.mobile);
+  const url = useMemo(() => (m ? drawSlip({
+    site, name: w.name, pin: w.device_pin, agency: w.agency_name, rate: `₹${w.rate}/${w.basis === 'hour' ? 'કલાક' : 'દિવસ'}`,
+    monthLabel: guMonth(m.from), present: m.present, payDays: m.days, hours: m.hours, earned: m.earned, paid: m.paid, balance: m.balance, totalBalance: w.balance,
+    days: build(m).map((d) => ({ date: d.date, hours: d.hours, kind: d.kind })),
+    pays: pays.map((p) => ({ date: p.pay_date, amount: p.amount, forMonth: monthOf(p.period_from) })), dayHours: dh,
+  }) : ''), [m?.from, w, pays.length, dh, site]); // eslint-disable-line react-hooks/exhaustive-deps
+  const digits = mobile.replace(/[^0-9]/g, '');
+  const okNo = digits.length === 10 || (digits.length >= 12 && digits.length <= 13);
+  const send = useSave({ invalidate: ['depart', 'workers'], onSuccess: (r: any) => { alert(r.message); onClose(); } });
+  return (
+    <Modal open onClose={onClose} size="lg" title={<span>WhatsApp slip <span className="text-sm font-normal text-slate-500">· {w.name}</span></span>} footer={<>
+      <a className="btn-secondary mr-auto" href={url} download={`hisab-${w.name}-${m?.from.slice(0, 7)}.jpg`}><Download className="h-4 w-4" /> Download</a>
+      <button className="btn-secondary" onClick={onClose}>Cancel</button>
+      <button className="btn-primary !bg-emerald-600 hover:!bg-emerald-700" disabled={!okNo || send.isPending} onClick={() => send.mutate({ method: 'post', url: `/api/depart/worker/${w.id}/whatsapp-slip`, body: { image: url, mobile: digits, save_mobile: save, month: m?.label, message: `${w.name} - ${m?.label} hisab. Baki: Rs ${Math.round(w.balance)}` } })}>{send.isPending ? <Spinner /> : <Send className="h-4 w-4" />} Send on WhatsApp</button>
+    </>}>
+      <div className="grid gap-4 md:grid-cols-[1fr_240px]">
+        <div className="max-h-[70vh] overflow-auto rounded-lg border border-line bg-slate-100 p-2">{url && <img src={url} alt="slip" className="mx-auto w-full max-w-[420px] rounded shadow" />}</div>
+        <div className="space-y-3 text-sm">
+          <Field label="Month"><select className="input" value={mFrom} onChange={(e) => setMFrom(e.target.value)}>{months.map((x) => <option key={x.from} value={x.from}>{x.label}</option>)}</select></Field>
+          <Field label="Mobile (WhatsApp)"><input className="input text-lg tabular-nums" inputMode="tel" placeholder="10 digit number" value={mobile} onChange={(e) => setMobile(e.target.value)} /></Field>
+          {!okNo && mobile && <p className="text-xs text-red-600">Type a 10 digit mobile number.</p>}
+          {digits !== (w.mobile ?? '').replace(/[^0-9]/g, '') && <label className="flex items-start gap-2 text-xs text-slate-700"><input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} /> Save this number to the worker</label>}
+          <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-500">The picture is in Gujarati with big numbers: days present, money earned, given and still to come, and the month calendar (✓ / ✗).</p>
+        </div>
+      </div>
     </Modal>
   );
 }

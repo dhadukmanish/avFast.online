@@ -95,3 +95,38 @@ export async function sendWhatsapp(input: { to: string; message: string; event: 
   await sql`insert into whatsapp_messages ${sql({ event_type: input.event, ref_id: input.ref ?? null, to_number: to, message: input.message, status: r.ok ? 'SENT' : 'FAILED', error, provider_message_id: r.ok && r.message_id !== undefined ? String(r.message_id) : null, created_by: input.userId ?? null })}`;
   return { ok: r.ok, error };
 }
+
+/** multipart/form-data POST (file upload), no extra packages. */
+const callMultipart = (url: string, fields: Record<string, string | undefined>, file: { field: string; name: string; type: string; data: Buffer }): Promise<Reply> =>
+  new Promise((resolve) => {
+    const b = `----avfast${Date.now().toString(16)}`;
+    const parts: Buffer[] = [];
+    for (const [k, v] of Object.entries(fields)) if (v) parts.push(Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`, 'utf8'));
+    parts.push(Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="${file.field}"; filename="${file.name}"\r\nContent-Type: ${file.type}\r\n\r\n`, 'utf8'), file.data, Buffer.from(`\r\n--${b}--\r\n`, 'utf8'));
+    const body = Buffer.concat(parts);
+    const target = new URL(url);
+    const client = target.protocol === 'http:' ? http : https;
+    const req = client.request(target, { method: 'POST', timeout: 60000, headers: { 'Content-Type': `multipart/form-data; boundary=${b}`, 'Content-Length': body.length } }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => {
+        try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { resolve({ ok: false, error: `WhatsApp service answered with something unexpected (HTTP ${res.statusCode})` }); }
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', (e) => resolve({ ok: false, error: `Could not reach the WhatsApp service (${e.message})` }));
+    req.write(body);
+    req.end();
+  });
+
+/** Sends a picture (or PDF) with a caption: the file is uploaded with the message ("file" field of /send). */
+export async function sendWhatsappFile(input: { to: string; message: string; file: Buffer; fileName: string; mime: string; event: string; ref?: string | null; userId?: string | null }) {
+  const s = await sender();
+  if (!s) throw badRequest('WhatsApp is not set up. Go to Settings → WhatsApp.');
+  const to = waNumber(input.to);
+  if (!to) throw badRequest('Mobile number is not valid for WhatsApp');
+  const r = await callMultipart(`${s.apiUrl}/send`, { token: s.token, device: s.device, to, message: input.message }, { field: 'file', name: input.fileName, type: input.mime, data: input.file });
+  const error = r.ok ? null : String(r.error ?? 'Could not send');
+  await sql`insert into whatsapp_messages ${sql({ event_type: input.event, ref_id: input.ref ?? null, to_number: to, message: `[${input.fileName}] ${input.message}`, status: r.ok ? 'SENT' : 'FAILED', error, provider_message_id: r.ok && r.message_id !== undefined ? String(r.message_id) : null, created_by: input.userId ?? null })}`;
+  return { ok: r.ok, error };
+}

@@ -7,6 +7,7 @@ import { requireAdmin, siteScope } from '../lib/auth';
 import { badRequest } from '../lib/errors';
 import { logActivity } from '../lib/util';
 import { computeRange } from '../services/compute';
+import { sendWhatsappFile, waNumber } from '../services/whatsapp';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -173,6 +174,24 @@ export default async function departRoutes(app: FastifyInstance) {
         from payments p left join users u on u.id = p.created_by
         where p.worker_id = ${id} and not p.is_deleted and not exists (select 1 from payment_lines x where x.payment_id = p.id)
       ) t order by pay_date desc, created_at desc limit 500`;
+  });
+
+  /** Pay slip picture (made on screen) sent to the worker on WhatsApp; a number typed here can be saved to the worker. */
+  app.post('/api/depart/worker/:id/whatsapp-slip', { bodyLimit: 8 * 1024 * 1024 }, async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    requireAdmin(req);
+    const id = parse(z.string().uuid(), req.params.id);
+    const b = parse(z.object({ image: z.string().min(100).max(8_000_000), mobile: z.string().min(10).max(20), save_mobile: z.boolean().optional(), message: z.string().max(1000).optional(), month: z.string().max(40).optional() }), req.body);
+    const [w] = await sql`select id, name, mobile from workers where id = ${id}`;
+    if (!w) throw badRequest('Worker not found');
+    if (!waNumber(b.mobile)) throw badRequest('Mobile number is not valid');
+    const m = /^data:image\/(png|jpeg);base64,(.+)$/.exec(b.image);
+    if (!m) throw badRequest('Picture is not valid');
+    const file = Buffer.from(m[2], 'base64');
+    if (b.save_mobile) await sql`update workers set mobile = ${b.mobile.replace(/[^0-9+]/g, '')} where id = ${id}`;
+    const r = await sendWhatsappFile({ to: b.mobile, message: b.message || `${w.name} — hisab ${b.month ?? ''}`.trim(), file, fileName: `hisab-${String(w.name).replace(/[^A-Za-z0-9]+/g, '-')}.${m[1] === 'png' ? 'png' : 'jpg'}`, mime: `image/${m[1]}`, event: 'worker_slip', ref: id, userId: req.auth.id ?? null });
+    await logActivity(req.auth.id ?? null, 'whatsapp.slip', `${w.name} → ${b.mobile}: ${r.ok ? 'sent' : r.error}`);
+    if (!r.ok) throw badRequest(`WhatsApp: ${r.error}`);
+    return { message: `Sent to ${b.mobile} on WhatsApp`, saved: !!b.save_mobile };
   });
 
   app.post('/api/depart/pay', async (req) => {
