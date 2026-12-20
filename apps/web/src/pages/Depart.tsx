@@ -7,6 +7,7 @@ import { useSiteId } from '@/lib/hooks';
 import { n2 } from '@/lib/payout';
 import { chip, tone } from '@/lib/tones';
 import { WorkerCard } from './WorkerCard';
+import { AgencyPanel } from './AgencyAccount';
 import { DataTable, type Column } from '@/components/DataTable';
 import { DateInput } from '@/components/DateInput';
 import { Empty, Field, Loading, Modal, Spinner, cx } from '@/components/ui';
@@ -35,15 +36,19 @@ export default function Depart() {
   const [rateBox, setRateBox] = useState(false);
   useEffect(() => { setSel([]); setAmt({}); }, [month, agencyId, siteId]);
   const agency = (all.data ?? []).find((a) => a.id === agencyId);
+  // Agencies paid as a whole: their account is kept at agency level (panel on top), not worker by worker.
+  const toAgency = new Set((all.data ?? []).filter((a) => a.depart_pay === 'agency').map((a) => a.id as string));
+  const agencyMode = !!agency && toAgency.has(agency.id);
+  const byAgency = (w: Row) => toAgency.has(w.agency_id);
   const ruled = (q.data?.rows ?? []).some((w) => w.ruled);
-  const rows = (q.data?.rows ?? []).filter((w) => !onlyDue || w.balance > 0 || sel.includes(w.id));
+  const rows = (q.data?.rows ?? []).filter((w) => agencyMode || !onlyDue || (byAgency(w) ? w.earned > 0 : w.balance > 0) || sel.includes(w.id));
   const pay = (w: Row) => Number(amt[w.id]) || 0;
   const select = (ids: string[]) => {
     // A newly ticked worker gets his whole balance as the amount; change it in the grid or in the popup.
-    setAmt((p) => { const n = { ...p }; for (const id of ids) if (!sel.includes(id) && n[id] === undefined) { const w = rows.find((x) => x.id === id); if (w && w.balance > 0) n[id] = String(w.balance); } return n; });
+    setAmt((p) => { const n = { ...p }; for (const id of ids) if (!sel.includes(id) && n[id] === undefined) { const w = rows.find((x) => x.id === id); if (w && w.balance > 0 && !byAgency(w)) n[id] = String(w.balance); } return n; });
     setSel(ids);
   };
-  const chosen = useMemo(() => rows.filter((w) => sel.includes(w.id) && pay(w) > 0), [rows, sel, amt]);
+  const chosen = useMemo(() => rows.filter((w) => sel.includes(w.id) && pay(w) > 0 && !byAgency(w)), [rows, sel, amt, all.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = sumBy(chosen, pay);
   const dh = q.data?.day_hours ?? 10;
   const label = q.data?.months?.length ? (q.data.months.length === 1 ? q.data.months[0].label : `${q.data.months[0].label} – ${q.data.months[q.data.months.length - 1].label}`) : '';
@@ -68,17 +73,18 @@ export default function Depart() {
         </span>
       ) },
     { key: 'earned', groupable: false, header: 'Earned', cell: (w) => money(w.earned), sort: (w) => w.earned, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.earned)) },
-    { key: 'paid', groupable: false, header: 'Paid', cell: (w) => (w.paid ? <span className="rounded bg-emerald-50 px-1.5 font-semibold text-[#0E700E]" title={w.last_paid ? `last ${fmtDate(w.last_paid)}` : ''}>{money(w.paid)}</span> : <span className="text-slate-300">—</span>), sort: (w) => w.paid, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.paid)) },
-    { key: 'bal', groupable: false, header: 'Balance', cell: (w) => <b className={cx('rounded px-1.5', w.balance > 0 ? 'bg-red-50 text-[#B10E1C]' : 'bg-emerald-50 text-[#0E700E]')}>{money(w.balance)}</b>, sort: (w) => w.balance, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.balance)) },
+    { key: 'paid', groupable: false, header: 'Paid', cell: (w) => byAgency(w) ? <span className="text-[11px] text-slate-400">agency a/c</span> : (w.paid ? <span className="rounded bg-emerald-50 px-1.5 font-semibold text-[#0E700E]" title={w.last_paid ? `last ${fmtDate(w.last_paid)}` : ''}>{money(w.paid)}</span> : <span className="text-slate-300">—</span>), sort: (w) => w.paid, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.paid)) },
+    { key: 'bal', groupable: false, header: 'Balance', cell: (w) => byAgency(w) ? <span className="text-[11px] text-slate-400">agency a/c</span> : <b className={cx('rounded px-1.5', w.balance > 0 ? 'bg-red-50 text-[#B10E1C]' : 'bg-emerald-50 text-[#0E700E]')}>{money(w.balance)}</b>, sort: (w) => w.balance, className: 'text-right', total: (x) => money(sumBy(x, (w) => w.balance)) },
     { key: 'due', groupable: false, header: 'Due months', cell: (w) => (w.due_months.length ? <span className="flex gap-1">{w.due_months.map((m) => <span key={m} className="rounded bg-amber-50 px-1.5 text-[11px] text-amber-800">{m}</span>)}</span> : <span className="text-slate-300">—</span>), text: (w) => w.due_months.join(' ') },
     {
       key: 'pay', groupable: false, header: 'Pay now ₹', className: 'text-right', sort: (w) => pay(w), total: (x) => money(sumBy(x.filter((w) => sel.includes(w.id)), pay)),
-      cell: (w) => (
+      cell: (w) => byAgency(w) ? <span className="rounded bg-violet-50 px-1.5 text-[11px] font-semibold text-violet-800" title="This agency is paid as a whole">→ agency</span> : (
         <input className={cx('input !w-24 !py-0.5 text-right text-xs tabular-nums', sel.includes(w.id) && 'ring-1 ring-brand-300')} inputMode="decimal" placeholder="0" value={amt[w.id] ?? ''} onClick={(e) => e.stopPropagation()}
           onChange={(e) => { const v = e.target.value.replace(/[^0-9.]/g, ''); setAmt((p) => ({ ...p, [w.id]: v })); if (Number(v) > 0 && !sel.includes(w.id)) setSel((p) => [...p, w.id]); }} />
       ),
     },
   ];
+  const shownCols = agencyMode ? cols.filter((c) => !['paid', 'bal', 'due', 'pay'].includes(c.key)) : cols;
 
   return (
     <div className="space-y-2">
@@ -105,8 +111,9 @@ export default function Depart() {
         <div className="card"><Empty title="No Depart agency" text="Agencies → Edit → switch on Is Depart." /></div>
       ) : (
         <>
-          <p className="text-xs text-slate-500">Opens on everything still to pay. Tick workers (or type an amount) → <b>Pay</b>: the popup splits it month by month, oldest month first, and every month's amount can be changed. Search box under each column.</p>
-          <DataTable grid dense search storageKey="depart-pay" rows={rows} columns={cols} selected={sel} onSelect={select} initialSort={{ key: 'pin', dir: 'asc' }} onRefresh={() => q.refetch()} found={(n) => `(${n}) workers found`}
+          {agencyMode && <AgencyPanel agency={agency} siteId={siteId} />}
+          <p className={cx('text-xs text-slate-500', agencyMode && 'hidden')}>Opens on everything still to pay. Tick workers (or type an amount) → <b>Pay</b>: the popup splits it month by month, oldest month first, and every month's amount can be changed. Search box under each column.</p>
+          <DataTable grid dense search storageKey="depart-pay" rows={rows} columns={shownCols} selected={sel} onSelect={select} initialSort={{ key: 'pin', dir: 'asc' }} onRefresh={() => q.refetch()} found={(n) => `(${n}) workers found`}
             actions={<button className="btn-primary btn-sm" disabled={!chosen.length} onClick={() => setOpen(true)}><IndianRupee className="h-4 w-4" /> Pay {chosen.length ? `${chosen.length} · ${money(total)}` : ''}</button>} empty={<Empty title={onlyDue ? 'Nothing left to pay' : 'No attendance'} />} />
         </>
       )}
@@ -114,7 +121,7 @@ export default function Depart() {
       {rateBox && <RateDialog rows={(q.data?.rows ?? []).filter((w) => sel.includes(w.id))} onClose={() => setRateBox(false)} />}
       {rules && agency && <RulesDialog agency={agency} onClose={() => setRules(false)} />}
       {att && q.data && <AttendanceView rows={sel.length ? rows.filter((w) => sel.includes(w.id)) : rows} months={q.data.months} dayHours={dh} onClose={() => setAtt(false)} />}
-      {card && <WorkerCard worker={card} onClose={() => setCard(null)} onPay={(w) => { setCard(null); setPayOne(w); }} />}
+      {card && <WorkerCard worker={card} onClose={() => setCard(null)} onPay={byAgency(card) ? undefined : (w) => { setCard(null); setPayOne(w); }} />}
       {payOne && <PaySummary rows={[payOne]} pay={(w) => Math.max(0, w.balance)} siteId={siteId} dayHours={dh} onClose={() => setPayOne(null)} onDone={() => setPayOne(null)} />}
     </div>
   );

@@ -16,7 +16,7 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
  * what was already paid for them, and a worker-wise payment that is booked as one payment to their agency.
  */
 export default async function departRoutes(app: FastifyInstance) {
-  const departAgencies = () => sql`select a.id, a.name, a.mobile, a.depart_pay, a.att_rules from agencies a where a.is_active and a.is_depart order by a.name`;
+  const departAgencies = () => sql`select a.id, a.name, a.mobile, a.contact_person, a.depart_pay, a.att_rules from agencies a where a.is_active and a.is_depart order by a.name`;
 
   app.get('/api/depart/agencies', async (req) => { requireAdmin(req); return departAgencies(); });
 
@@ -192,6 +192,59 @@ export default async function departRoutes(app: FastifyInstance) {
     await logActivity(req.auth.id ?? null, 'whatsapp.slip', `${w.name} → ${b.mobile}: ${r.ok ? 'sent' : r.error}`);
     if (!r.ok) throw badRequest(`WhatsApp: ${r.error}`);
     return { message: `Sent to ${b.mobile} on WhatsApp`, saved: !!b.save_mobile };
+  });
+
+  // ---------- Agencies paid as a whole ("Direct pay to agency"): the account is kept only at agency level ----------
+
+  /** Every payment made to this agency (lump sums and older worker-wise ones), newest first. */
+  app.get('/api/depart/agency/:id/payments', async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    requireAdmin(req);
+    const id = parse(z.string().uuid(), req.params.id);
+    return sql`select p.id, to_char(p.pay_date, 'YYYY-MM-DD') as pay_date, to_char(p.period_from, 'YYYY-MM-DD') as period_from, to_char(p.period_to, 'YYYY-MM-DD') as period_to,
+        p.mode, p.reference, p.note, p.amount::float as amount, (select count(*)::int from payment_lines l where l.payment_id = p.id) as people, u.name as by_name
+      from payments p left join users u on u.id = p.created_by
+      where p.agency_id = ${id} and not p.is_deleted order by p.pay_date desc, p.created_at desc limit 500`;
+  });
+
+  /** Pay the agency one amount, split by the months it is for (oldest first on screen); no worker-wise split. */
+  app.post('/api/depart/agency/:id/pay', async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    requireAdmin(req);
+    const id = parse(z.string().uuid(), req.params.id);
+    const b = parse(z.object({
+      pay_date: date, site_id: z.string().uuid().nullable().optional(),
+      mode: z.enum(['cash', 'bank', 'upi', 'cheque']).default('cash'), reference: z.string().max(100).optional(), note: z.string().max(300).optional(),
+      months: z.array(z.object({ from: date, to: date, amount: z.coerce.number().positive().max(1e8) })).min(1).max(24),
+    }), req.body);
+    const [a] = await sql`select id, name from agencies where id = ${id} and is_depart`;
+    if (!a) throw badRequest('Depart agency not found');
+    const done: string[] = [];
+    await sql.begin(async (tx) => {
+      for (const m of b.months) {
+        await tx`insert into payments ${tx({ pay_date: b.pay_date, agency_id: id, site_id: b.site_id ?? null, period_from: m.from, period_to: m.to, amount: round2(m.amount), mode: b.mode, reference: b.reference || null, note: b.note || null, created_by: req.auth.id ?? null })}`;
+        done.push(`${m.from.slice(0, 7)}: ₹${round2(m.amount)}`);
+      }
+    });
+    await logActivity(req.auth.id ?? null, 'depart.agency_pay', `${a.name} ${done.join(', ')}`);
+    return { message: `Paid to ${a.name} — ${done.join('; ')}` };
+  });
+
+  /** Send the agency its report (picture or PDF made on screen) on WhatsApp; a typed number can be saved to the agency. */
+  app.post('/api/depart/agency/:id/whatsapp', { bodyLimit: 25 * 1024 * 1024 }, async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    requireAdmin(req);
+    const id = parse(z.string().uuid(), req.params.id);
+    const b = parse(z.object({ file: z.string().min(100).max(24_000_000), kind: z.enum(['image', 'pdf']), mobile: z.string().min(10).max(20), save_mobile: z.boolean().optional(), message: z.string().max(1500).optional(), name: z.string().max(80).optional() }), req.body);
+    const [a] = await sql`select id, name from agencies where id = ${id}`;
+    if (!a) throw badRequest('Agency not found');
+    if (!waNumber(b.mobile)) throw badRequest('Mobile number is not valid');
+    const m = /^data:(image\/jpeg|image\/png|application\/pdf);base64,(.+)$/.exec(b.file);
+    if (!m) throw badRequest('File is not valid');
+    if (b.save_mobile) await sql`update agencies set mobile = ${b.mobile.replace(/[^0-9+]/g, '')} where id = ${id}`;
+    const ext = m[1] === 'application/pdf' ? 'pdf' : m[1] === 'image/png' ? 'png' : 'jpg';
+    const safe = (b.name || a.name).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const r = await sendWhatsappFile({ to: b.mobile, message: b.message || a.name, file: Buffer.from(m[2], 'base64'), fileName: `${safe || 'agency'}.${ext}`, mime: m[1], event: 'agency_report', ref: id, userId: req.auth.id ?? null });
+    await logActivity(req.auth.id ?? null, 'whatsapp.agency', `${a.name} → ${b.mobile} (${b.kind}): ${r.ok ? 'sent' : r.error}`);
+    if (!r.ok) throw badRequest(`WhatsApp: ${r.error}`);
+    return { message: `Sent to ${b.mobile} on WhatsApp` };
   });
 
   app.post('/api/depart/pay', async (req) => {
