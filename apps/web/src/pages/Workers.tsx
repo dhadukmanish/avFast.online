@@ -20,6 +20,7 @@ export default function Workers() {
   const [q, setQ] = useState('');
   const [fg, setFg] = useState({ gender: '', police: '', machine: '', face: '', group: '' });
   const [sel, setSel] = useState<string[]>([]);
+  const [grpDlg, setGrpDlg] = useState(false);
   const [bulk, setBulk] = useState(false);
   const [del, setDel] = useState(false);
   const [sendRes, setSendRes] = useState<{ message: string; sent: string[]; skipped: { name: string; reason: string }[] } | null>(null);
@@ -113,6 +114,7 @@ export default function Workers() {
         <div className="sticky top-12 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-brand-600 px-3 py-2 text-white shadow-fluent8">
           <span className="text-sm font-semibold">{sel.length} selected</span>
           <button className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand-700" onClick={() => setBulk(true)}>Assign agency / work / rate…</button>
+          <button className="rounded-full bg-amber-300 px-3 py-1 text-xs font-bold text-amber-950" onClick={() => setGrpDlg(true)}>Group…</button>
           {can('write') && list.some((w) => sel.includes(w.id) && !w.device_pin) && <button className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand-700" onClick={() => confirm('Give the next free Device IDs to the selected workers that have none?') && ids.mutate({ method: 'post', url: '/api/workers/assign-device-ids', body: { ids: sel } })}>Give Device IDs</button>}
           {isAdmin && <button className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand-700 disabled:opacity-60" disabled={send.isPending} onClick={() => confirm(`Send ${sel.length} worker(s) (ID + name) to the attendance machines of their site?`) && send.mutate({ method: 'post', url: '/api/workers/send-to-machines', body: { ids: sel } }, { onSuccess: (r: any) => { setSendRes(r); setSel([]); } })}>{send.isPending ? 'Sending…' : 'Send to machines'}</button>}
           {isAdmin && <button className="rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700" onClick={() => setDel(true)}>Delete…</button>}
@@ -138,12 +140,34 @@ export default function Workers() {
         </Modal>
       )}
       {del && <DeleteWorkers ids={sel} label={`${sel.length} worker(s)`} onClose={() => setDel(false)} onDone={() => setSel([])} />}
+      {grpDlg && <GroupDialog ids={sel} groups={groups} onClose={() => setGrpDlg(false)} onDone={() => { setGrpDlg(false); setSel([]); }} />}
       {bulk && <BulkEdit ids={sel} groups={groups} onClose={() => setBulk(false)} onDone={() => { setBulk(false); setSel([]); }} />}
     </div>
   );
 }
 
 /** Set agency / work type / site / pay for all selected workers. Only the fields you change are saved. */
+function GroupDialog({ ids, groups, onClose, onDone }: { ids: string[]; groups: string[]; onClose: () => void; onDone: () => void }) {
+  const [grp, setGrp] = useState('');
+  const save = useSave({ invalidate: ['workers', 'worker'], onSuccess: onDone });
+  const go = (g: string | null) => save.mutate({ method: 'post', url: '/api/workers/bulk', body: { ids, set: { group_name: g } } });
+  return (
+    <Modal open onClose={onClose} title={`Group for ${ids.length} worker(s)`} footer={<>
+      <button className="btn-secondary mr-auto text-red-700" disabled={save.isPending} onClick={() => go(null)}>Remove group</button>
+      <button className="btn-secondary" onClick={onClose}>Cancel</button>
+      <button className="btn-primary" disabled={!grp.trim() || save.isPending} onClick={() => go(grp.trim())}>Save group</button>
+    </>}>
+      <Field label="Group name">
+        <input autoFocus className="input" placeholder="e.g. Shuttering team, Night shift…" value={grp} onChange={(e) => setGrp(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && grp.trim()) go(grp.trim()); }} />
+      </Field>
+      {groups.length > 0 && <div className="mt-3 flex flex-wrap gap-1.5">
+        <span className="w-full text-xs text-slate-500">Existing groups — tap to use:</span>
+        {groups.map((g) => <button key={g} type="button" onClick={() => setGrp(g)} className={cx('rounded-full px-2.5 py-1 text-xs font-semibold ring-1', grp === g ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-slate-700 ring-slate-300 hover:bg-slate-50')}>{g}</button>)}
+      </div>}
+    </Modal>
+  );
+}
+
 function BulkEdit({ ids, groups, onClose, onDone }: { ids: string[]; groups: string[]; onClose: () => void; onDone: () => void }) {
   const agencies = useAgencies().data ?? [];
   const types = useWorkTypes().data ?? [];
