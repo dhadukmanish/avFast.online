@@ -115,6 +115,7 @@ export default async function masterRoutes(app: FastifyInstance) {
       }
       // Depart agency: its pay mode decides how all its active workers are paid.
       if (r.is_salaried && 'is_salaried' in b) await tx`update workers set pay_to = 'worker', updated_at = now() where agency_id = ${r.id} and status = 'active'`;
+      if (r.is_salaried && r.depart_pay !== 'person') await tx`update agencies set depart_pay = 'person' where id = ${r.id}`;
       if (r.is_depart && ('depart_pay' in b || 'is_depart' in b)) {
         await tx`update workers set pay_to = ${r.depart_pay === 'person' ? 'worker' : 'agency'}, updated_at = now() where agency_id = ${r.id} and status = 'active'`;
       }

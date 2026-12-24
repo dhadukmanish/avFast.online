@@ -143,7 +143,7 @@ export default async function departRoutes(app: FastifyInstance) {
           return sum + (d.punches > 0 || d.hours > 0 ? rateOn(d.date) : 0);
         }, 0));
         return { ...m, present, hours, days: dd, ot: 0, short: 0, miss_ok: 0, miss_absent: 0, earned, paid, balance: round2(earned - paid) };
-      }).filter((m) => m.earned > 0 || m.paid > 0);
+      }).filter((m) => m.earned > 0 || m.paid > 0 || (!!basis && m.present > 0)); // salaried: shown even before a salary is set
       const sum = (k: 'present' | 'hours' | 'days' | 'earned' | 'paid' | 'balance' | 'ot' | 'short' | 'miss_ok' | 'miss_absent') => round2(ms.reduce((s, m) => s + m[k], 0));
       return {
         id: p.worker.id, code: p.worker.code, device_pin: p.worker.device_pin, name: p.worker.name, agency_id: p.worker.agency_id, agency_name: p.worker.agency_name,

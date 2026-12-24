@@ -40,11 +40,11 @@ export default function Depart() {
   useEffect(() => { setSel([]); setAmt({}); }, [month, agencyId, siteId]);
   const agency = (all.data ?? []).find((a) => a.id === agencyId);
   // Agencies paid as a whole: their account is kept at agency level (panel on top), not worker by worker.
-  const toAgency = new Set((all.data ?? []).filter((a) => a.depart_pay === 'agency').map((a) => a.id as string));
+  const toAgency = new Set((all.data ?? []).filter((a) => a.depart_pay === 'agency' && !a.is_salaried).map((a) => a.id as string));
   const agencyMode = !!agency && toAgency.has(agency.id);
   const byAgency = (w: Row) => toAgency.has(w.agency_id);
   const ruled = (q.data?.rows ?? []).some((w) => w.ruled);
-  const rows = (q.data?.rows ?? []).filter((w) => agencyMode || !onlyDue || (byAgency(w) ? w.earned > 0 : w.balance > 0) || sel.includes(w.id));
+  const rows = (q.data?.rows ?? []).filter((w) => agencyMode || !onlyDue || (byAgency(w) ? w.earned > 0 : w.balance > 0) || (!!w.salary_basis && w.salary == null) || sel.includes(w.id));
   const pay = (w: Row) => Number(amt[w.id]) || 0;
   const select = (ids: string[]) => {
     // A newly ticked worker gets his whole balance as the amount; change it in the grid or in the popup.
