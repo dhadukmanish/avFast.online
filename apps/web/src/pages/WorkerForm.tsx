@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, LayoutList, Wand2 } from 'lucide-react';
 import { api, errText } from '@/lib/api';
 import { toast, useSite } from '@/lib/store';
 import { useAgencies, useMainSite, useWorkTypes, useIsAdmin } from '@/lib/hooks';
 import { DateInput } from '@/components/DateInput';
 import { ImagePick } from '@/components/Upload';
-import { Field, Loading, Spinner } from '@/components/ui';
+import { Field, Loading, Spinner, cx } from '@/components/ui';
 
 const EMPTY = {
   name: '', father_name: '', gender: 'male', dob: '', mobile: '', photo_file: null as string | null, surat_address: '',
@@ -29,14 +29,27 @@ const DOCS = [
 ] as const;
 type DocKind = (typeof DOCS)[number]['kind'];
 
-function Section({ title, sub, children, open }: { title: string; sub?: string; children: ReactNode; open?: boolean }) {
+// Colour per step: title bar, step dot and ring (full class names so Tailwind keeps them).
+const TONES = [
+  { bar: 'bg-brand-600', dot: 'bg-brand-600', ring: 'ring-brand-200', text: 'text-brand-700' },
+  { bar: 'bg-sky-600', dot: 'bg-sky-600', ring: 'ring-sky-200', text: 'text-sky-700' },
+  { bar: 'bg-emerald-600', dot: 'bg-emerald-600', ring: 'ring-emerald-200', text: 'text-emerald-700' },
+  { bar: 'bg-amber-600', dot: 'bg-amber-600', ring: 'ring-amber-200', text: 'text-amber-700' },
+  { bar: 'bg-violet-600', dot: 'bg-violet-600', ring: 'ring-violet-200', text: 'text-violet-700' },
+  { bar: 'bg-rose-600', dot: 'bg-rose-600', ring: 'ring-rose-200', text: 'text-rose-700' },
+  { bar: 'bg-teal-600', dot: 'bg-teal-600', ring: 'ring-teal-200', text: 'text-teal-700' },
+  { bar: 'bg-slate-700', dot: 'bg-slate-700', ring: 'ring-slate-300', text: 'text-slate-700' },
+];
+
+function Section({ title, sub, children, open, tone = 0 }: { title: string; sub?: string; children: ReactNode; open?: boolean; tone?: number }) {
+  const t = TONES[tone % TONES.length];
   return (
-    <details className="card group" open={open}>
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3">
-        <span><span className="font-semibold">{title}</span>{sub && <span className="block text-xs text-slate-500">{sub}</span>}</span>
-        <ChevronDown className="h-4 w-4 text-slate-500 transition group-open:rotate-180" />
+    <details className="card group overflow-hidden" open={open}>
+      <summary className={cx('flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 text-white', t.bar)}>
+        <span><span className="font-semibold">{title}</span>{sub && <span className="block text-xs text-white/80">{sub}</span>}</span>
+        <ChevronDown className="h-4 w-4 text-white/90 transition group-open:rotate-180" />
       </summary>
-      <div className="grid gap-3 border-t border-line px-4 py-4 sm:grid-cols-2">{children}</div>
+      <div className="grid gap-3 px-4 py-4 sm:grid-cols-2">{children}</div>
     </details>
   );
 }
@@ -57,6 +70,9 @@ export default function WorkerForm() {
   const [docs, setDocs] = useState<Partial<Record<DocKind, string | null>>>({});
   const [busy, setBusy] = useState(false);
   const [newType, setNewType] = useState('');
+  const [mode, setMode] = useState<'wizard' | 'all'>(() => { try { return (localStorage.getItem('workerFormMode') as 'all') || 'wizard'; } catch { return 'wizard'; } });
+  const [step, setStep] = useState(0);
+  const pickMode = (m: 'wizard' | 'all') => { setMode(m); try { localStorage.setItem('workerFormMode', m); } catch { /* ignore */ } };
 
   useEffect(() => {
     const w = existing.data;
@@ -118,9 +134,8 @@ export default function WorkerForm() {
 
   if (id && !existing.data) return <Loading />;
   const agency = agencies.find((a) => a.id === f.agency_id);
-  return (
-    <div className="mx-auto max-w-3xl space-y-3">
-      <Section title="1. Worker" sub="Name, photo, Surat address, mobile" open>
+  const steps: { title: string; short: string; sub: string; body: ReactNode }[] = [
+    { title: '1. Worker', short: 'Worker', sub: 'Name, photo, Surat address, mobile', body: (<>
         <div className="flex gap-4 sm:col-span-2">
           <ImagePick label="Photo" value={f.photo_file} onChange={(v) => setF((p) => ({ ...p, photo_file: v }))} round className="shrink-0" />
           <div className="grid flex-1 gap-3">
@@ -134,9 +149,8 @@ export default function WorkerForm() {
           <Field label="Birth date"><DateInput value={f.dob} onChange={(v) => setF((p) => ({ ...p, dob: v }))} /></Field>
         </div>
         <Field label="Address in Surat" className="sm:col-span-2"><textarea className="input" rows={2} value={f.surat_address} onChange={set('surat_address')} /></Field>
-      </Section>
-
-      <Section title="2. Work" sub="Agency, type of work, device ID" open>
+      </>) },
+    { title: '2. Work', short: 'Work', sub: 'Agency, type of work, device ID', body: (<>
         <Field label="Agency / labour contractor"><select className="input" value={f.agency_id} onChange={(e) => setF((p) => ({ ...p, agency_id: e.target.value, pay_to: e.target.value ? p.pay_to : 'worker' }))}><option value="">Direct (no agency)</option>{agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
         <Field label="Type of work">
           <select className="input" value={f.work_type_id} onChange={set('work_type_id')}><option value="">Select…</option>{(workTypes.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
@@ -147,18 +161,16 @@ export default function WorkerForm() {
         <Field label="Device ID (on eSSL machine)" hint="The number the worker is enrolled with on the face machine"><input className="input" inputMode="numeric" value={f.device_pin} onChange={set('device_pin')} /></Field>
         <Field label="Joined on"><DateInput value={f.joined_on} onChange={(v) => setF((p) => ({ ...p, joined_on: v }))} /></Field>
         {agency?.contract_type === 'lumpsum' && <p className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:col-span-2">This agency works on lumpsum (contract) — its payout comes from work bills, attendance is for record.</p>}
-      </Section>
-
-      <Section title="3. Pay" sub="Hours × rate, or days × rate" open={!id}>
+      </>) },
+    { title: '3. Pay', short: 'Pay', sub: 'Hours × rate, or days × rate', body: (<>
         <Field label="Pay to"><select className="input" value={f.pay_to} onChange={set('pay_to')}><option value="agency" disabled={!f.agency_id}>Agency (in agency bill)</option><option value="worker">Worker directly</option></select></Field>
         <div className="grid grid-cols-2 gap-2">
           <Field label="Rate per"><select className="input" value={f.rate_type} onChange={set('rate_type')}><option value="hour">Hour</option><option value="day">Day</option></select></Field>
           {isAdmin ? <Field label="Rate ₹"><input className="input" inputMode="decimal" value={f.rate} onChange={set('rate')} /></Field> : <Field label="Rate ₹"><input className="input" disabled value="(admin sets)" /></Field>}
         </div>
         <Field label="Pay scale (printed on police form)" className="sm:col-span-2" hint={f.rate ? `e.g. ₹${f.rate} per ${f.rate_type}` : undefined}><input className="input" value={f.pay_scale} onChange={set('pay_scale')} placeholder={f.rate ? `₹${f.rate} per ${f.rate_type}` : ''} /></Field>
-      </Section>
-
-      <Section title="4. Identity proof" sub="Aadhaar (front + back), PAN, election card, licence">
+      </>) },
+    { title: '4. Identity proof', short: 'Identity proof', sub: 'Aadhaar (front + back), PAN, election card, licence', body: (<>
         {inp('aadhaar_no', 'Aadhaar number', { inputMode: 'numeric', maxLength: 14 })}
         {inp('pan_no', 'PAN number', { maxLength: 10, style: { textTransform: 'uppercase' } })}
         {inp('election_card_no', 'Election card number')}
@@ -167,9 +179,8 @@ export default function WorkerForm() {
           {DOCS.map((d) => <ImagePick key={d.kind} label={d.label} pdf value={docs[d.kind]} onChange={(v) => setDocs((p) => ({ ...p, [d.kind]: v }))} />)}
         </div>
         <p className="text-xs text-slate-500 sm:col-span-2">More photos / documents can be added on the worker page after saving.</p>
-      </Section>
-
-      <Section title="5. Native place (home village)" sub="Police form row 10: A, B, C, D">
+      </>) },
+    { title: '5. Native place (home village)', short: 'Native place', sub: 'Police form row 10: A, B, C, D', body: (<>
         <Field label="Home address (village / city)" className="sm:col-span-2"><textarea className="input" rows={2} value={f.native_address} onChange={set('native_address')} /></Field>
         {inp('native_village', 'Village / city')}
         {inp('native_district', 'District')}
@@ -179,30 +190,91 @@ export default function WorkerForm() {
         {pair('sarpanch_name', 'sarpanch_mobile', 'Sarpanch / Corporator')}
         {pair('relative1_name', 'relative1_mobile', 'Relative / neighbour 1')}
         {pair('relative2_name', 'relative2_mobile', 'Relative / neighbour 2')}
-      </Section>
-
-      <Section title="6. In Surat" sub="Police form E, F: landlord and two known persons">
+      </>) },
+    { title: '6. In Surat', short: 'In Surat', sub: 'Police form E, F: landlord and two known persons', body: (<>
         {pair('landlord_name', 'landlord_mobile', 'Landlord / shelter provider')}
         {pair('acquaintance1_name', 'acquaintance1_mobile', 'Known person 1')}
         {pair('acquaintance2_name', 'acquaintance2_mobile', 'Known person 2')}
-      </Section>
-
-      <Section title="7. Bank (direct payment)">
+      </>) },
+    { title: '7. Bank (direct payment)', short: 'Bank', sub: '', body: (<>
         {inp('bank_name', 'Bank')}
         {inp('account_no', 'Account number', { inputMode: 'numeric' })}
         {inp('ifsc_code', 'IFSC')}
         {inp('upi_id', 'UPI ID')}
-      </Section>
-
-      <Section title="8. Status">
+      </>) },
+    { title: '8. Status', short: 'Status', sub: '', body: (<>
         <Field label="Worker status"><select className="input" value={f.status} onChange={set('status')}><option value="active">Active</option><option value="left">Left</option></select></Field>
         <Field label="Police verification"><select className="input" value={f.police_status} onChange={set('police_status')}><option value="pending">Pending</option><option value="submitted">Submitted</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></Field>
         <Field label="Notes" className="sm:col-span-2"><textarea className="input" rows={2} value={f.notes} onChange={set('notes')} /></Field>
-      </Section>
+      </>) },
+  ];
+  const goTo = (i: number) => {
+    if (i > 0 && !f.name.trim()) { setStep(0); return toast.error('Enter the worker name'); }
+    setStep(Math.max(0, Math.min(steps.length - 1, i)));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const last = step === steps.length - 1;
+  return (
+    <div className="mx-auto max-w-3xl space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-lg font-semibold">{id ? 'Edit worker' : 'New worker'}</h1>
+        <div className="inline-flex overflow-hidden rounded-lg text-xs font-semibold ring-1 ring-slate-300">
+          <button type="button" onClick={() => pickMode('wizard')} className={cx('flex items-center gap-1 px-3 py-1.5', mode === 'wizard' ? 'bg-brand-600 text-white' : 'bg-white text-slate-600')}><Wand2 className="h-3.5 w-3.5" /> Step by step</button>
+          <button type="button" onClick={() => pickMode('all')} className={cx('flex items-center gap-1 px-3 py-1.5', mode === 'all' ? 'bg-brand-600 text-white' : 'bg-white text-slate-600')}><LayoutList className="h-3.5 w-3.5" /> All on one page</button>
+        </div>
+      </div>
+
+      {mode === 'all' ? <>
+        <Section key={0} title={steps[0].title} sub={steps[0].sub || undefined} tone={0} open>{steps[0].body}</Section>
+        <Section key={1} title={steps[1].title} sub={steps[1].sub || undefined} tone={1} open>{steps[1].body}</Section>
+        <Section key={2} title={steps[2].title} sub={steps[2].sub || undefined} tone={2} open={!id}>{steps[2].body}</Section>
+        <Section key={3} title={steps[3].title} sub={steps[3].sub || undefined} tone={3} >{steps[3].body}</Section>
+        <Section key={4} title={steps[4].title} sub={steps[4].sub || undefined} tone={4} >{steps[4].body}</Section>
+        <Section key={5} title={steps[5].title} sub={steps[5].sub || undefined} tone={5} >{steps[5].body}</Section>
+        <Section key={6} title={steps[6].title} sub={steps[6].sub || undefined} tone={6} >{steps[6].body}</Section>
+        <Section key={7} title={steps[7].title} sub={steps[7].sub || undefined} tone={7} >{steps[7].body}</Section>
+      </> : (
+        <>
+          <ol className="card flex items-start gap-0 overflow-x-auto px-2 py-3">
+            {steps.map((st, i) => {
+              const t = TONES[i % TONES.length];
+              const done = i < step;
+              return (
+                <li key={i} className="flex min-w-[64px] flex-1 flex-col items-center text-center">
+                  <div className="flex w-full items-center">
+                    <span className={cx('h-0.5 flex-1', i === 0 ? 'invisible' : i <= step ? t.dot : 'bg-slate-200')} />
+                    <button type="button" onClick={() => goTo(i)} title={st.title}
+                      className={cx('flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold transition', i === step ? cx(t.dot, 'text-white ring-4', t.ring) : done ? cx(t.dot, 'text-white') : 'bg-slate-100 text-slate-500 hover:bg-slate-200')}>
+                      {done ? <Check className="h-4 w-4" /> : i + 1}
+                    </button>
+                    <span className={cx('h-0.5 flex-1', i === steps.length - 1 ? 'invisible' : i < step ? TONES[(i + 1) % TONES.length].dot : 'bg-slate-200')} />
+                  </div>
+                  <span className={cx('mt-1 hidden text-[11px] font-semibold leading-tight sm:block', i === step ? t.text : 'text-slate-500')}>{st.short}</span>
+                </li>
+              );
+            })}
+          </ol>
+          <div className="card overflow-hidden">
+            <div className={cx('flex items-center justify-between gap-2 px-4 py-3 text-white', TONES[step % TONES.length].bar)}>
+              <span><span className="font-semibold">{steps[step].title}</span>{steps[step].sub && <span className="block text-xs text-white/80">{steps[step].sub}</span>}</span>
+              <span className="shrink-0 rounded-full bg-white/20 px-2 py-0.5 text-xs font-semibold">Step {step + 1} / {steps.length}</span>
+            </div>
+            <div className="grid gap-3 px-4 py-4 sm:grid-cols-2">{steps[step].body}</div>
+          </div>
+        </>
+      )}
 
       <div className="safe-bottom sticky bottom-16 z-10 flex gap-2 rounded-lg bg-canvas/95 py-2 backdrop-blur lg:bottom-0">
-        <button className="btn-secondary flex-1 sm:flex-none" onClick={() => nav(-1)}>Cancel</button>
-        <button className="btn-primary flex-1" onClick={save} disabled={busy}>{busy && <Spinner />} Save worker</button>
+        {mode === 'wizard' ? <>
+          {step === 0 ? <button className="btn-secondary flex-1 sm:flex-none" onClick={() => nav(-1)}>Cancel</button>
+            : <button className="btn-secondary flex-1 sm:flex-none" onClick={() => goTo(step - 1)}><ChevronLeft className="h-4 w-4" /> Back</button>}
+          {!last && <button className="btn-secondary flex-1 sm:flex-none" onClick={save} disabled={busy} title="Save now — the other steps can be filled later">{busy && <Spinner />} Save now</button>}
+          {last ? <button className="btn-primary flex-1" onClick={save} disabled={busy}>{busy && <Spinner />} Save worker</button>
+            : <button className="btn-primary flex-1" onClick={() => goTo(step + 1)}>Next <ChevronRight className="h-4 w-4" /></button>}
+        </> : <>
+          <button className="btn-secondary flex-1 sm:flex-none" onClick={() => nav(-1)}>Cancel</button>
+          <button className="btn-primary flex-1" onClick={save} disabled={busy}>{busy && <Spinner />} Save worker</button>
+        </>}
       </div>
     </div>
   );
