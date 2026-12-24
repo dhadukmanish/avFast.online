@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Tag, CalendarDays, IndianRupee, Settings2, Wand2 } from 'lucide-react';
+import { Tag, CalendarDays, IndianRupee, Printer, Settings2, Wand2 } from 'lucide-react';
 import { applyRules, dateRange, fmtDate, money, ruleDayHours, todayIST, withRules, type AttRules } from '@afb/shared';
 import { api, qs, useSave } from '@/lib/api';
 import { useSiteId } from '@/lib/hooks';
@@ -8,13 +8,14 @@ import { n2 } from '@/lib/payout';
 import { chip, tone } from '@/lib/tones';
 import { WorkerCard } from './WorkerCard';
 import { AgencyPanel } from './AgencyAccount';
+import { SalaryDialog, SlipsDialog } from './Slips';
 import { DataTable, type Column } from '@/components/DataTable';
 import { DateInput } from '@/components/DateInput';
 import { Empty, Field, Loading, Modal, Spinner, cx } from '@/components/ui';
 
 type Month = { from: string; to: string; label: string; present: number; hours: number; days: number; ot: number; short: number; miss_ok: number; miss_absent: number; earned: number; paid: number; balance: number };
 type DayX = { h: number; ot: number; st: string; n: string[] };
-export type Row = { mobile?: string | null; gender?: string | null; last_punch?: string | null; today?: { in: string; out: string | null } | null; id: string; code: string; device_pin: string | null; name: string; agency_id: string; agency_name: string; present: number; hours: number; days: number; basis: string; rate: number; earned: number; paid: number; last_paid: string | null; balance: number; due_months: string[]; months: Month[]; att: Record<string, number>; ot: number; short: number; miss_ok: number; miss_absent: number; ruled: boolean; attx?: Record<string, DayX>; raw: Record<string, string>; base_rate: number; rate_hist: { rate: number; from: string }[] };
+export type Row = { salary?: number | null; salary_basis?: string | null; mobile?: string | null; gender?: string | null; last_punch?: string | null; today?: { in: string; out: string | null } | null; id: string; code: string; device_pin: string | null; name: string; agency_id: string; agency_name: string; present: number; hours: number; days: number; basis: string; rate: number; earned: number; paid: number; last_paid: string | null; balance: number; due_months: string[]; months: Month[]; att: Record<string, number>; ot: number; short: number; miss_ok: number; miss_absent: number; ruled: boolean; attx?: Record<string, DayX>; raw: Record<string, string>; base_rate: number; rate_hist: { rate: number; from: string }[] };
 const sumBy = (rows: Row[], f: (r: Row) => number) => rows.reduce((s, r) => s + (Number(f(r)) || 0), 0);
 const monthOptions = () => { const out: { v: string; l: string }[] = []; const t = todayIST(); for (let i = 0; i < 12; i++) { const d = new Date(Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1 - i, 1)); out.push({ v: d.toISOString().slice(0, 7), l: d.toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }) }); } return out; };
 
@@ -34,6 +35,8 @@ export default function Depart() {
   const [payOne, setPayOne] = useState<Row | null>(null);
   const [rules, setRules] = useState(false);
   const [rateBox, setRateBox] = useState(false);
+  const [slips, setSlips] = useState(false);
+  const [salBox, setSalBox] = useState(false);
   useEffect(() => { setSel([]); setAmt({}); }, [month, agencyId, siteId]);
   const agency = (all.data ?? []).find((a) => a.id === agencyId);
   // Agencies paid as a whole: their account is kept at agency level (panel on top), not worker by worker.
@@ -68,7 +71,9 @@ export default function Depart() {
     { key: 'rate', groupable: false, header: 'Rate', sort: (w) => w.rate, className: 'text-right', text: (w) => w.rate,
       cell: (w) => (
         <span title={w.rate_hist.length ? ['Rate history:', ...w.rate_hist.map((h) => `₹${h.rate}/day from ${fmtDate(h.from)}`), `before: ₹${w.base_rate}/day`].join('\n') : undefined}>
-          <span className="rounded bg-sky-50 px-1.5 font-semibold text-sky-800">₹{w.rate}/{w.basis === 'hour' ? 'hr' : 'day'}</span>
+          {w.salary != null
+            ? <span className="rounded bg-teal-50 px-1.5 font-semibold text-teal-800" title={`₹${n2(w.rate)} per day this month`}>₹{w.salary}/month</span>
+            : <span className="rounded bg-sky-50 px-1.5 font-semibold text-sky-800">₹{w.rate}/{w.basis === 'hour' ? 'hr' : 'day'}</span>}
           {w.rate_hist.length > 0 && <span className="ml-1 rounded bg-sky-50 px-1 text-[10px] text-sky-800">from {fmtDate(w.rate_hist[0].from).slice(0, 5)}</span>}
         </span>
       ) },
@@ -103,6 +108,8 @@ export default function Depart() {
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {sel.length > 0 && <button className="btn-secondary btn-sm" title="Change the per-day rate of the ticked workers from a date" onClick={() => setRateBox(true)}><Tag className="h-4 w-4" /> Set rate ({sel.length})</button>}
           {sel.length > 0 && <button className="btn-secondary btn-sm" title="Set Pay now = balance for the ticked workers" onClick={() => setAmt((p) => { const n = { ...p }; for (const w of rows) if (sel.includes(w.id)) n[w.id] = String(Math.max(0, w.balance)); return n; })}><Wand2 className="h-4 w-4" /> Fill balance</button>}
+          {sel.length > 0 && <button className="btn-secondary btn-sm" title="Print / PDF the slips of the ticked workers" onClick={() => setSlips(true)}><Printer className="h-4 w-4" /> Slips PDF ({sel.length})</button>}
+          {sel.length > 0 && (all.data ?? []).some((a) => a.is_salaried && rows.some((w) => sel.includes(w.id) && w.agency_id === a.id)) && <button className="btn-secondary btn-sm" onClick={() => setSalBox(true)}><Tag className="h-4 w-4" /> Set salary</button>}
           <button className="btn-secondary btn-sm" disabled={!rows.length} onClick={() => setAtt(true)}><CalendarDays className="h-4 w-4" /> View attendance{sel.length ? ` (${sel.length})` : ''}</button>
           <button className="btn-primary btn-sm" disabled={!chosen.length} onClick={() => setOpen(true)}><IndianRupee className="h-4 w-4" /> Pay {chosen.length ? `${chosen.length} · ${money(total)}` : ''}</button>
         </div>
@@ -118,6 +125,8 @@ export default function Depart() {
         </>
       )}
       {open && q.data && <PaySummary rows={chosen} pay={pay} siteId={siteId} dayHours={dh} onClose={() => setOpen(false)} onDone={() => { setOpen(false); setSel([]); setAmt({}); }} />}
+      {slips && <SlipsDialog rows={(q.data?.rows ?? []).filter((w) => sel.includes(w.id))} dh={dh} onClose={() => setSlips(false)} />}
+      {salBox && <SalaryDialog rows={(q.data?.rows ?? []).filter((w) => sel.includes(w.id))} onClose={() => setSalBox(false)} />}
       {rateBox && <RateDialog rows={(q.data?.rows ?? []).filter((w) => sel.includes(w.id))} onClose={() => setRateBox(false)} />}
       {rules && agency && <RulesDialog agency={agency} onClose={() => setRules(false)} />}
       {att && q.data && <AttendanceView rows={sel.length ? rows.filter((w) => sel.includes(w.id)) : rows} months={q.data.months} dayHours={dh} onClose={() => setAtt(false)} />}

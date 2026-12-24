@@ -67,7 +67,7 @@ export async function payoutSummary(f: Filters) {
   const rows = await computeRange(f);
   // Agencies with a payout setting (rate lines) are paid through their bills (Agency hisab), not per-worker rates.
   // Agencies paid as one (payout setting, and not a Depart agency set to pay each person).
-  const rated = new Set((await sql`select distinct r.agency_id from agency_rates r join agencies a on a.id = r.agency_id where r.is_active and not (a.is_depart and a.depart_pay = 'person')`).map((r) => r.agency_id as string));
+  const rated = new Set((await sql`select distinct r.agency_id from agency_rates r join agencies a on a.id = r.agency_id where r.is_active and not (a.is_depart and a.depart_pay = 'person') and not a.is_salaried`).map((r) => r.agency_id as string));
   const agencies = new Map<string, { id: string; name: string; workers: number; hours: number; days: number; earned: number }>();
   const direct: { id: string; name: string; code: string; agency_name: string | null; hours: number; days: number; earned: number }[] = [];
   for (const r of rows) {

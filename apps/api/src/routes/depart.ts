@@ -16,7 +16,7 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
  * what was already paid for them, and a worker-wise payment that is booked as one payment to their agency.
  */
 export default async function departRoutes(app: FastifyInstance) {
-  const departAgencies = () => sql`select a.id, a.name, a.mobile, a.contact_person, a.depart_pay, a.att_rules from agencies a where a.is_active and a.is_depart order by a.name`;
+  const departAgencies = () => sql`select a.id, a.name, a.mobile, a.contact_person, a.depart_pay, a.att_rules, a.is_salaried, a.salary_basis from agencies a where a.is_active and (a.is_depart or a.is_salaried) order by a.name`;
 
   app.get('/api/depart/agencies', async (req) => { requireAdmin(req); return departAgencies(); });
 
@@ -95,6 +95,10 @@ export default async function departRoutes(app: FastifyInstance) {
     // Per-person rates with effective dates (newest first per worker).
     const wrates = wids.length ? await sql`select worker_id, rate::float as rate, to_char(effective_from, 'YYYY-MM-DD') as eff from worker_rates where worker_id in ${sql(wids)} order by effective_from desc` : [];
     const ruleOf = new Map<string, AttRules>(agencies.filter((a) => a.att_rules?.enabled).map((a) => [a.id as string, withRules(a.att_rules)]));
+    // Salaried agencies: day rate of a month = monthly salary ÷ (days in that month | 30 | 26).
+    const salaried = new Map<string, string>(agencies.filter((a) => a.is_salaried).map((a) => [a.id as string, String(a.salary_basis ?? 'month')]));
+    const salaries = wids.length ? new Map<string, number>((await sql`select id, salary::float as salary from workers where id in ${sql(wids)} and salary is not null`).map((x) => [x.id as string, Number(x.salary)])) : new Map<string, number>();
+    const monthDays = (d: string) => new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).getUTCDate();
     const rows = people.map((p) => {
       const r = rates.find((x) => x.agency_id === p.worker.agency_id);
       const rule = ruleOf.get(p.worker.agency_id ?? '');
@@ -104,8 +108,10 @@ export default async function departRoutes(app: FastifyInstance) {
       const fullH = rule ? ruleDayHours(rule) || dayHours : dayHours;
       const baseDay = r ? Number(r.rate) : p.worker.rate_type === 'day' ? Number(p.worker.rate) || 0 : (Number(p.worker.rate) || 0) * fullH;
       // Day rate on a date: the person's own rate from its effective date, else the agency rate, else the worker's rate.
-      const rateOn = (d: string) => hist.find((x) => x.eff <= d)?.rate ?? baseDay;
-      const hourlyOnly = !r && p.worker.rate_type !== 'day';
+      const basis = salaried.get(p.worker.agency_id ?? '');
+      const salary = basis ? salaries.get(p.worker.id) ?? null : null;
+      const rateOn = (d: string) => (salary != null ? salary / (basis === '30' ? 30 : basis === '26' ? 26 : monthDays(d)) : hist.find((x) => x.eff <= d)?.rate ?? baseDay);
+      const hourlyOnly = !r && p.worker.rate_type !== 'day' && salary == null;
       const ms = months.map((m) => {
         const days = p.days.filter((d) => d.date >= m.from && d.date <= m.to);
         const paid = round2(mine.filter((l) => l.m === m.from.slice(0, 7)).reduce((s, l) => s + Number(l.amount), 0));
@@ -131,7 +137,7 @@ export default async function departRoutes(app: FastifyInstance) {
         const hours = round2(days.reduce((s, d) => s + d.hours, 0));
         const dd = round2(hours / dayHours);
         const earned = round2(days.reduce((sum, d) => {
-          const own = hist.find((x) => x.eff <= d.date);
+          const own = salary != null || hist.find((x) => x.eff <= d.date);
           if (!own && hourlyOnly) return sum + d.hours * (Number(p.worker.rate) || 0);
           if (r?.basis === 'hours') return sum + (d.hours / dayHours) * rateOn(d.date);
           return sum + (d.punches > 0 || d.hours > 0 ? rateOn(d.date) : 0);
@@ -141,8 +147,8 @@ export default async function departRoutes(app: FastifyInstance) {
       const sum = (k: 'present' | 'hours' | 'days' | 'earned' | 'paid' | 'balance' | 'ot' | 'short' | 'miss_ok' | 'miss_absent') => round2(ms.reduce((s, m) => s + m[k], 0));
       return {
         id: p.worker.id, code: p.worker.code, device_pin: p.worker.device_pin, name: p.worker.name, agency_id: p.worker.agency_id, agency_name: p.worker.agency_name,
-        basis: hist.length || r || p.worker.rate_type === 'day' ? (r?.basis ?? 'headcount') : 'hour', rate: hist.length ? rateOn(todayIST()) : r ? Number(r.rate) : Number(p.worker.rate) || 0,
-        base_rate: baseDay, rate_hist: hist.map((x) => ({ rate: x.rate, from: x.eff })),
+        basis: salary != null || hist.length || r || p.worker.rate_type === 'day' ? (r?.basis ?? 'headcount') : 'hour', rate: salary != null ? round2(rateOn(todayIST())) : hist.length ? rateOn(todayIST()) : r ? Number(r.rate) : Number(p.worker.rate) || 0,
+        base_rate: baseDay, rate_hist: hist.map((x) => ({ rate: x.rate, from: x.eff })), salary, salary_basis: basis ?? null,
         present: sum('present'), hours: sum('hours'), days: sum('days'), earned: sum('earned'), paid: sum('paid'), balance: sum('balance'),
         ot: sum('ot'), short: sum('short'), miss_ok: sum('miss_ok'), miss_absent: sum('miss_absent'), ruled: !!rule,
         due_months: ms.filter((m) => m.balance > 0).map((m) => m.label),
@@ -157,6 +163,27 @@ export default async function departRoutes(app: FastifyInstance) {
       };
     }).filter((w) => w.months.length);
     return { day_hours: dayHours, agencies, months, from, to, rows };
+  });
+
+  /** Monthly salary for many people at once (salaried agencies). null clears it. */
+  app.post('/api/depart/salary', async (req) => {
+    requireAdmin(req);
+    const b = parse(z.object({ worker_ids: z.array(z.string().uuid()).min(1).max(1000), salary: z.coerce.number().min(0).max(10_000_000).nullable() }), req.body);
+    await sql`update workers set salary = ${b.salary} where id in ${sql(b.worker_ids)}`;
+    await logActivity(req.auth.id ?? null, 'depart.salary', `${b.worker_ids.length} worker(s) → ${b.salary ?? 'none'}`);
+    return { message: `Salary saved for ${b.worker_ids.length} worker(s)` };
+  });
+
+  /** Payments of many workers at once (for printing many slips). */
+  app.post('/api/depart/workers/payments', async (req) => {
+    requireAdmin(req);
+    const b = parse(z.object({ ids: z.array(z.string().uuid()).min(1).max(1000) }), req.body);
+    return sql`select l.worker_id, to_char(p.pay_date, 'YYYY-MM-DD') as pay_date, to_char(p.period_from, 'YYYY-MM-DD') as period_from, p.mode, l.amount::float as amount
+      from payment_lines l join payments p on p.id = l.payment_id where not p.is_deleted and l.worker_id in ${sql(b.ids)}
+      union all
+      select p.worker_id, to_char(p.pay_date, 'YYYY-MM-DD'), to_char(p.period_from, 'YYYY-MM-DD'), p.mode, p.amount::float
+      from payments p where not p.is_deleted and p.worker_id in ${sql(b.ids)} and not exists (select 1 from payment_lines x where x.payment_id = p.id)
+      order by 2 desc`;
   });
 
   /** One worker's payments: his share of every Depart payment, plus direct payments to him, newest first. */

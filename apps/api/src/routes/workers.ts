@@ -172,7 +172,7 @@ export default async function workerRoutes(app: FastifyInstance) {
       rows: z.array(z.object({ name: z.string().trim().min(1).max(120), mobile: z.string().trim().max(20).optional().nullable(), gender: z.enum(['male', 'female']).optional().nullable() })).min(1).max(300),
     }), req.body);
     assertSite(req, b.site_id);
-    const [ag] = await sql`select id, name, is_depart, depart_pay from agencies where id = ${b.agency_id}`;
+    const [ag] = await sql`select id, name, is_depart, depart_pay, is_salaried from agencies where id = ${b.agency_id}`;
     if (!ag) throw notFound('Agency not found');
     for (const r of b.rows) {
       const m = (r.mobile ?? '').replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '');
@@ -190,7 +190,7 @@ export default async function workerRoutes(app: FastifyInstance) {
       for (const r of b.rows) {
         const row = {
           name: r.name, mobile: r.mobile, gender: r.gender ?? null, agency_id: b.agency_id, site_id: b.site_id, device_pin: String(next++), status: 'active',
-          work_type_id: awt?.work_type_id ?? null, pay_to: ag.is_depart ? (ag.depart_pay === 'person' ? 'worker' : 'agency') : def?.pay_to ?? 'agency', rate_type: def?.rate_type ?? 'day', rate: def?.rate ?? 0,
+          work_type_id: awt?.work_type_id ?? null, pay_to: ag.is_salaried ? 'worker' : ag.is_depart ? (ag.depart_pay === 'person' ? 'worker' : 'agency') : def?.pay_to ?? 'agency', rate_type: def?.rate_type ?? 'day', rate: def?.rate ?? 0,
           joined_on: new Date(Date.now() + 19800000).toISOString().slice(0, 10), created_by: req.auth.id,
         };
         const [w] = await tx`insert into workers ${tx(row)} returning id, code, name, mobile, gender, device_pin`;

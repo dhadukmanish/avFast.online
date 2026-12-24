@@ -11,7 +11,7 @@ import { useAgencies, useIsAdmin, useSites, useWorkTypes, type Agency } from '@/
 import { ImagePick } from '@/components/Upload';
 import { Badge, Empty, Field, Loading, Modal, PageHeader, SearchBox, Spinner, Switch, cx } from '@/components/ui';
 
-export const AGENCY_BLANK = { name: '', contact_person: '', mobile: '', address: '', gst_no: '', pan_no: '', license_no: '', license_file: null as string | null, contract_type: 'attendance', bank_name: '', account_no: '', ifsc_code: '', is_active: true, work_type_ids: [] as number[], is_depart: false, depart_pay: 'agency' as 'agency' | 'person' };
+export const AGENCY_BLANK = { name: '', contact_person: '', mobile: '', address: '', gst_no: '', pan_no: '', license_no: '', license_file: null as string | null, contract_type: 'attendance', bank_name: '', account_no: '', ifsc_code: '', is_active: true, work_type_ids: [] as number[], is_depart: false, depart_pay: 'agency' as 'agency' | 'person', is_salaried: false, salary_basis: 'month' as 'month' | '30' | '26' };
 
 export default function Agencies() {
   const { data, isLoading } = useAgencies();
@@ -31,7 +31,7 @@ export default function Agencies() {
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{a.name} {a.contract_type === 'lumpsum' && <Badge className="!bg-amber-50 !text-amber-800">Lumpsum</Badge>}</div>
                 <div className="truncate text-xs text-slate-500">{[a.contact_person, a.mobile, a.work_types.map((t) => t.name).join(', '), a.license_no ? `Licence ${a.license_no}` : 'no licence no.'].filter(Boolean).join(' · ')}</div>
-                <div className="mt-0.5 flex flex-wrap gap-1">{(a as any).is_depart && <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[11px] font-semibold text-violet-800">Depart · {(a as any).depart_pay === 'person' ? 'pay per person' : 'pay to agency'}</span>}{(a as any).is_depart ? null : (a as any).rates?.length ? (a as any).rates.map((r: any) => <span key={r.id} className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-800">{basisShort(r.basis)}: {r.name} ₹{num(r.rate)}/{r.unit}</span>) : <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800">No payout setting</span>}</div>
+                <div className="mt-0.5 flex flex-wrap gap-1">{(a as any).is_salaried && <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[11px] font-semibold text-teal-800">Salaried · monthly salary</span>}{(a as any).is_depart && <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[11px] font-semibold text-violet-800">Depart · {(a as any).depart_pay === 'person' ? 'pay per person' : 'pay to agency'}</span>}{(a as any).is_depart || (a as any).is_salaried ? null : (a as any).rates?.length ? (a as any).rates.map((r: any) => <span key={r.id} className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-800">{basisShort(r.basis)}: {r.name} ₹{num(r.rate)}/{r.unit}</span>) : <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800">No payout setting</span>}</div>
               </div>
               <Link to={`/workers`} className="text-xs text-slate-500">{a.workers} workers</Link>
               {isAdmin && <button className="btn-ghost btn-sm" onClick={() => open(a)} aria-label="Edit"><Pencil className="h-4 w-4" /></button>}
@@ -62,7 +62,7 @@ export function AgencyForm({ value, onClose }: { value: typeof AGENCY_BLANK & { 
     try {
       const r: any = id ? await api.put(`/api/agencies/${id}`, body) : await api.post('/api/agencies', body);
       // Depart agencies are set up in Depart pay (rates, rules): their payout lines are left as they are.
-      if (!f.is_depart) await api.put(`/api/agencies/${r.id ?? id}/rates`, { rates: rates.filter((x) => x.name.trim()).map((x) => ({ ...x, rate: Number(x.rate) || 0, total_qty: x.total_qty === '' || x.total_qty == null ? null : Number(x.total_qty) })) });
+      if (!f.is_depart && !f.is_salaried) await api.put(`/api/agencies/${r.id ?? id}/rates`, { rates: rates.filter((x) => x.name.trim()).map((x) => ({ ...x, rate: Number(x.rate) || 0, total_qty: x.total_qty === '' || x.total_qty == null ? null : Number(x.total_qty) })) });
       qc.invalidateQueries({ queryKey: ['agencies'] });
       toast.success('Saved');
       onClose();
@@ -94,6 +94,22 @@ export function AgencyForm({ value, onClose }: { value: typeof AGENCY_BLANK & { 
           })}</div>
         </div>
         <div className="rounded-xl border border-line p-3 sm:col-span-2">
+          <Switch checked={!!f.is_salaried} onChange={(v) => setF((p) => ({ ...p, is_salaried: v, is_depart: v ? false : p.is_depart }))} label="Is Employee Salaried (fixed salary per month)" />
+          {f.is_salaried && (
+            <div className="mt-2 space-y-1.5 text-sm">
+              <div className="text-xs text-slate-600">One day's pay = monthly salary ÷</div>
+              <div className="flex flex-wrap gap-2">
+                {([['month', 'Days in that month (28–31)'], ['30', '30 days'], ['26', '26 days (Sundays off)']] as const).map(([v, t]) => (
+                  <label key={v} className={cx('flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5', f.salary_basis === v ? 'border-brand-500 bg-brand-50' : 'border-line')}>
+                    <input type="radio" name="salary_basis" checked={f.salary_basis === v} onChange={() => setF((p) => ({ ...p, salary_basis: v }))} /> {t}
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs text-slate-500">Pay = that day's pay × days present (from the attendance). Each person's salary is set in <b>Money → Depart pay → Set salary</b>.</p>
+            </div>
+          )}
+        </div>
+        <div className={cx('rounded-xl border border-line p-3 sm:col-span-2', f.is_salaried && 'hidden')}>
           <Switch checked={!!f.is_depart} onChange={(v) => setF((p) => ({ ...p, is_depart: v }))} label="Is Depart (labour supply agency)" />
           {f.is_depart && (
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -114,7 +130,7 @@ export function AgencyForm({ value, onClose }: { value: typeof AGENCY_BLANK & { 
           <Field label="IFSC"><input className="input" value={f.ifsc_code} onChange={set('ifsc_code')} /></Field>
         </div>
         <Switch checked={f.is_active} onChange={(v) => setF((p) => ({ ...p, is_active: v }))} label="Active" />
-        {f.is_depart ? (
+        {f.is_depart || f.is_salaried ? (
           <div className="rounded-xl border border-violet-200 bg-violet-50/50 p-3 text-sm text-violet-900 sm:col-span-2">
             <b>Depart agency:</b> rate per person, rate from a date and attendance rules are set in <b>Money → Depart pay</b> (⚙️ Rules / Set rate).
           </div>

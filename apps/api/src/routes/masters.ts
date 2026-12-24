@@ -23,6 +23,7 @@ const agencySchema = z.object({
   contract_type: z.enum(['attendance', 'lumpsum']).optional(), bank_name: s(), account_no: s(), ifsc_code: s(), is_active: z.boolean().optional(),
   work_type_ids: z.array(z.coerce.number().int()).optional(),
   is_depart: z.boolean().optional(), depart_pay: z.enum(['agency', 'person']).optional(),
+  is_salaried: z.boolean().optional(), salary_basis: z.enum(['month', '30', '26']).optional(),
 });
 
 /** List / create / update / delete for a simple master table. Delete is refused while the row is in use. */
@@ -113,6 +114,7 @@ export default async function masterRoutes(app: FastifyInstance) {
         for (const t of work_type_ids) await tx`insert into agency_work_types values (${r.id}, ${t}) on conflict do nothing`;
       }
       // Depart agency: its pay mode decides how all its active workers are paid.
+      if (r.is_salaried && 'is_salaried' in b) await tx`update workers set pay_to = 'worker', updated_at = now() where agency_id = ${r.id} and status = 'active'`;
       if (r.is_depart && ('depart_pay' in b || 'is_depart' in b)) {
         await tx`update workers set pay_to = ${r.depart_pay === 'person' ? 'worker' : 'agency'}, updated_at = now() where agency_id = ${r.id} and status = 'active'`;
       }

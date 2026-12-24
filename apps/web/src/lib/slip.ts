@@ -18,7 +18,9 @@ const FONT = '"Noto Sans Gujarati", "Nirmala UI", "Shruti", "Segoe UI", Arial, s
 const rs = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 const dmy = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
 
-export function drawSlip(d: SlipData): string {
+export function drawSlip(d: SlipData): string { return drawSlipPage(d).url; }
+
+export function drawSlipPage(d: SlipData): { url: string; w: number; h: number } {
   const W = 1080, P = 48;
   const weeks = Math.ceil((new Date(`${d.days[0]?.date ?? '2026-01-01'}T00:00:00`).getDay() + d.days.length) / 7);
   const cell = Math.floor((W - P * 2) / 7);
@@ -111,5 +113,5 @@ export function drawSlip(d: SlipData): string {
   const out = document.createElement('canvas');
   out.width = W; out.height = Math.min(H, y + 190);
   out.getContext('2d')!.drawImage(c, 0, 0);
-  return out.toDataURL('image/jpeg', 0.9);
+  return { url: out.toDataURL('image/jpeg', 0.9), w: W, h: out.height };
 }

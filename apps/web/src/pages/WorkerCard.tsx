@@ -48,26 +48,7 @@ export function WorkerCard({ worker, onClose, onPay }: { worker: Row; onClose: (
   const today = todayIST();
   const totalPaid = (pays.data ?? []).reduce((s, p) => s + p.amount, 0);
 
-  const build = (m: typeof cur | undefined): DayLine[] => {
-    if (!m) return [];
-    const end = m.from.slice(0, 7) === today.slice(0, 7) ? m.to : new Date(Date.UTC(Number(m.from.slice(0, 4)), Number(m.from.slice(5, 7)), 0)).toISOString().slice(0, 10);
-    return dateRange(m.from, end).map((date) => {
-      const raw = w.raw[date] ?? '';
-      const [inT, outT] = raw ? raw.replace(' (no OUT)', '').split('–') : [null, null];
-      const noOut = raw.includes('no OUT');
-      const x = w.attx?.[date];
-      const hours = x ? x.h : w.att[date] ?? 0;
-      const ot = x ? x.ot : Math.max(0, (w.att[date] ?? 0) - dh);
-      let kind: Kind;
-      if (date > today) kind = 'future';
-      else if (x?.st === 'set') kind = 'set';
-      else if (x?.st === 'miss_ok' || x?.st === 'miss_absent') kind = 'miss';
-      else if (!raw && !hours) kind = 'absent';
-      else if (noOut) kind = 'noout';
-      else kind = hours >= dh - 0.01 ? 'full' : 'short';
-      return { date, wd: new Date(`${date}T00:00:00`).getDay(), inT: inT || null, outT: outT || null, noOut, hours, ot: x ? ot : 0, kind, notes: x?.n ?? [] };
-    });
-  };
+  const build = (m: typeof cur | undefined): DayLine[] => (m ? buildDays(w, m, dh, today) : []);
   const days: DayLine[] = useMemo(() => build(cur), [cur?.from, w, dh, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const [slip, setSlip] = useState(false);
   const count = (k: Kind) => days.filter((d) => d.kind === k).length;
@@ -247,6 +228,27 @@ function SlipDialog({ w, months, build, pays, dh, start, onClose }: { w: Row; mo
       </div>
     </Modal>
   );
+}
+
+/** Day lines of one month for a worker (IN, OUT, hours, OT, kind) — used by the card and by printed slips. */
+export function buildDays(w: Row, m: { from: string; to: string }, dh: number, today: string): DayLine[] {
+  const end = m.from.slice(0, 7) === today.slice(0, 7) ? m.to : new Date(Date.UTC(Number(m.from.slice(0, 4)), Number(m.from.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  return dateRange(m.from, end).map((date) => {
+    const raw = w.raw[date] ?? '';
+    const [inT, outT] = raw ? raw.replace(' (no OUT)', '').split('–') : [null, null];
+    const noOut = raw.includes('no OUT');
+    const x = w.attx?.[date];
+    const hours = x ? x.h : w.att[date] ?? 0;
+    const ot = x ? x.ot : Math.max(0, (w.att[date] ?? 0) - dh);
+    let kind: Kind;
+    if (date > today) kind = 'future';
+    else if (x?.st === 'set') kind = 'set';
+    else if (x?.st === 'miss_ok' || x?.st === 'miss_absent') kind = 'miss';
+    else if (!raw && !hours) kind = 'absent';
+    else if (noOut) kind = 'noout';
+    else kind = hours >= dh - 0.01 ? 'full' : 'short';
+    return { date, wd: new Date(`${date}T00:00:00`).getDay(), inT: inT || null, outT: outT || null, noOut, hours, ot: x ? ot : 0, kind, notes: x?.n ?? [] };
+  });
 }
 
 function Kpi({ label, value, tone, big, small }: { label: string; value: string; tone: string; big?: boolean; small?: boolean }) {

@@ -218,8 +218,10 @@ export function makePdf(pages: Page[]): string {
   obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
   obj(2, `<< /Type /Pages /Count ${n} /Kids [${pages.map((_, i) => `${pageObj(i)} 0 R`).join(' ')}] >>`);
   pages.forEach((p, i) => {
+    // Page keeps the picture's shape: A4 width (portrait) or A4 width turned (landscape).
     const landscape = p.w > p.h;
-    const [pw, ph] = landscape ? [842, 595] : [595, 842];
+    const pw = landscape ? 842 : 595;
+    const ph = Math.round((pw * p.h) / p.w);
     const jpg = Uint8Array.from(atob(p.url.split(',')[1]), (ch) => ch.charCodeAt(0));
     const content = `q ${pw} 0 0 ${ph} 0 0 cm /Im0 Do Q`;
     obj(pageObj(i), `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im0 ${pageObj(i) + 1} 0 R >> >> /Contents ${pageObj(i) + 2} 0 R >>`);
