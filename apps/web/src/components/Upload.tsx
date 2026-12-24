@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useRef, useState } from 'react';
 import { Camera, FileText, Upload as UploadIcon, X } from 'lucide-react';
 import { fileToDataUrl } from '@/lib/files';
@@ -12,7 +13,7 @@ export function ImagePick({ label, value, onChange, className, pdf, round, compa
   const gal = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [cam_, setCam] = useState(false);
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const pick = async (f?: File) => {
     if (!f) return;
     setBusy(true);
@@ -42,16 +43,18 @@ export function ImagePick({ label, value, onChange, className, pdf, round, compa
           <button type="button" className="absolute -right-1.5 -top-1.5 rounded-full bg-white p-0.5 shadow" onClick={() => onChange(null)} aria-label={`Remove ${label}`}><X className="h-3 w-3" /></button>
         </span>
       ) : (
-        <button type="button" title={`${label}: camera or gallery`} onClick={() => setMenu(!menu)} className="flex h-8 min-w-[2rem] items-center justify-center gap-0.5 rounded border border-dashed border-slate-300 px-1 text-[10px] font-semibold text-slate-500 hover:border-brand-400 hover:text-brand-700">
+        <button type="button" title={`${label}: camera or gallery`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: Math.max(8, r.right - 130), y: r.bottom + 4 }); }} className="flex h-8 min-w-[2rem] items-center justify-center gap-0.5 rounded border border-dashed border-slate-300 px-1 text-[10px] font-semibold text-slate-500 hover:border-brand-400 hover:text-brand-700">
           {busy ? '…' : <><Camera className="h-3 w-3" />{mini}</>}
         </button>
       )}
-      {menu && (
-        <span className="absolute right-0 top-9 z-20 flex flex-col overflow-hidden rounded-lg border border-line bg-white text-xs shadow-lg">
-          <button type="button" className="flex items-center gap-1.5 whitespace-nowrap px-3 py-2 hover:bg-slate-50" onClick={() => { setMenu(false); setCam(true); }}><Camera className="h-3.5 w-3.5" /> Camera</button>
-          <button type="button" className="flex items-center gap-1.5 whitespace-nowrap px-3 py-2 hover:bg-slate-50" onClick={() => { setMenu(false); gal.current?.click(); }}><UploadIcon className="h-3.5 w-3.5" /> Gallery</button>
-        </span>
-      )}
+      {menu && createPortal(
+        <>
+          <div className="fixed inset-0 z-[60]" onClick={() => setMenu(null)} />
+          <div style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 90) }} className="fixed z-[61] flex w-[130px] flex-col overflow-hidden rounded-lg border border-line bg-white text-xs shadow-lg">
+            <button type="button" className="flex items-center gap-1.5 whitespace-nowrap px-3 py-2 hover:bg-slate-50" onClick={() => { setMenu(null); setCam(true); }}><Camera className="h-3.5 w-3.5" /> Camera</button>
+            <button type="button" className="flex items-center gap-1.5 whitespace-nowrap border-t border-slate-100 px-3 py-2 hover:bg-slate-50" onClick={() => { setMenu(null); gal.current?.click(); }}><UploadIcon className="h-3.5 w-3.5" /> Gallery</button>
+          </div>
+        </>, document.body)}
       {inputs}
     </span>
   );
