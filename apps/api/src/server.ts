@@ -11,6 +11,7 @@ import workerRoutes from './routes/workers';
 import attendanceRoutes from './routes/attendance';
 import { deviceRoutes, iclockRoutes } from './routes/devices';
 import moneyRoutes from './routes/money';
+import vendorBillRoutes from './routes/vendorBills';
 import dashboardRoutes from './routes/dashboard';
 import hisabRoutes from './routes/hisab';
 import departRoutes from './routes/depart';
@@ -28,6 +29,7 @@ export async function buildApp() {
   await app.register(attendanceRoutes);
   await app.register(deviceRoutes);
   await app.register(moneyRoutes);
+  await app.register(vendorBillRoutes);
   await app.register(dashboardRoutes);
   await app.register(hisabRoutes);
   await app.register(departRoutes);

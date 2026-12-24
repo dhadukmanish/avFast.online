@@ -24,7 +24,7 @@ const n2 = (n: number) => String(Math.round(n * 100) / 100);
 const dmy = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
 const todayDmy = () => dmy(new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10));
 
-function pen(c: HTMLCanvasElement) {
+export function pen(c: HTMLCanvasElement) {
   const g = c.getContext('2d')!;
   return {
     g,
@@ -119,7 +119,7 @@ export function drawSummaryPage(d: RData, lang: Lang): { url: string; w: number;
   return { url: out.toDataURL('image/jpeg', 0.9), w: W, h: out.height };
 }
 
-type Page = { url: string; w: number; h: number };
+export type Page = { url: string; w: number; h: number };
 
 /** Worker pages for the PDF: "total" = one line per worker; "days" = day-by-day grid (landscape). */
 export function drawWorkerPages(d: RData, lang: Lang, mode: 'total' | 'days'): Page[] {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { fmtDate, money, todayIST } from '@afb/shared';
@@ -7,13 +7,21 @@ import { useAgencies, useSiteId, useWorkers } from '@/lib/hooks';
 import { DateInput } from '@/components/DateInput';
 import { RangePicker, useRange } from '@/components/RangePicker';
 import { Empty, Field, Loading, Modal, Spinner, Tabs } from '@/components/ui';
+import VendorBills from './VendorBills';
 
 type Kind = 'advances' | 'work-bills' | 'payments';
 const DATE: Record<Kind, string> = { advances: 'entry_date', 'work-bills': 'bill_date', payments: 'pay_date' };
 
 export default function Ledger() {
+  const [tab, setTab] = useState<Kind | 'bills'>(() => { try { return (localStorage.getItem('ledgerTab') as Kind) || 'bills'; } catch { return 'bills'; } });
+  const pick = (t: Kind | 'bills') => { setTab(t); try { localStorage.setItem('ledgerTab', t); } catch { /* ignore */ } };
+  const tabs = <Tabs value={tab} onChange={pick} tabs={[{ value: 'bills', label: 'Bills & pay' }, { value: 'advances', label: 'Advances' }, { value: 'work-bills', label: 'Lumpsum work bills' }, { value: 'payments', label: 'Payments' }]} />;
+  if (tab === 'bills') return <div className="space-y-3">{tabs}<VendorBills /></div>;
+  return <OldLedger kind={tab} tabs={tabs} />;
+}
+
+function OldLedger({ kind, tabs }: { kind: Kind; tabs: ReactNode }) {
   const siteId = useSiteId();
-  const [kind, setKind] = useState<Kind>('advances');
   const r = useRange('month');
   const [add, setAdd] = useState(false);
   const save = useSave({ invalidate: [kind, 'payouts'] });
@@ -21,7 +29,7 @@ export default function Ledger() {
   const total = (data ?? []).reduce((s, x) => s + Number(x.amount), 0);
   return (
     <div className="space-y-3">
-      <Tabs value={kind} onChange={setKind} tabs={[{ value: 'advances', label: 'Advances' }, { value: 'work-bills', label: 'Lumpsum work bills' }, { value: 'payments', label: 'Payments' }]} />
+      {tabs}
       <div className="flex flex-wrap items-center gap-2">
         <RangePicker r={r} />
         <button className="btn-primary ml-auto" onClick={() => setAdd(true)}><Plus className="h-4 w-4" /> Add</button>

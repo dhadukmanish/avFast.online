@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, Download, Eye, IndianRupee, Printer, Tag } from 'lucide-react';
+import { CalendarDays, Download, Eye, IndianRupee, Printer, Tag, Users } from 'lucide-react';
 import { dateRange, fmtDate, money, todayIST } from '@afb/shared';
 import { api, qs } from '@/lib/api';
 import { useSiteId } from '@/lib/hooks';
@@ -9,6 +9,7 @@ import { chip, tone } from '@/lib/tones';
 import { downloadCsv } from '@/lib/files';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Empty, Loading, cx } from '@/components/ui';
+import { GroupDialog } from '@/components/GroupDialog';
 import { AttendanceView, PaySummary, RateDialog, type Row } from './Depart';
 import { WorkerCard } from './WorkerCard';
 
@@ -27,6 +28,8 @@ export default function DepartRegister() {
   const [agencyId, setAgencyId] = useState('');
   const [onlyDue, setOnlyDue] = useState(false);
   const [dayCols, setDayCols] = useState(true);
+  const [grp, setGrp] = useState('');
+  const [grpDlg, setGrpDlg] = useState(false);
   const q = useQuery({ queryKey: ['depart', month, siteId, agencyId], queryFn: () => api.get<{ day_hours: number; months: { from: string; to: string; label: string }[]; from: string; to: string; rows: Row[] }>(`/api/depart${qs({ month, site_id: siteId, agency_id: agencyId })}`) });
   const all = useQuery({ queryKey: ['depart-agencies'], queryFn: () => api.get<any[]>('/api/depart/agencies') });
   const [sel, setSel] = useState<string[]>([]);
@@ -37,7 +40,8 @@ export default function DepartRegister() {
   const [card, setCard] = useState<Row | null>(null);
   useEffect(() => setSel([]), [month, agencyId, siteId]);
   const dh = q.data?.day_hours ?? 10;
-  const rows = (q.data?.rows ?? []).filter((w) => !onlyDue || w.balance > 0);
+  const groups = [...new Set((q.data?.rows ?? []).map((w) => w.group_name).filter(Boolean) as string[])].sort();
+  const rows = (q.data?.rows ?? []).filter((w) => !onlyDue || w.balance > 0).filter((w) => !grp || (grp === '__none' ? !w.group_name : w.group_name === grp));
   const picked = rows.filter((w) => sel.includes(w.id));
   const today = todayIST();
   // Day columns only for one month (all months would be too wide).
@@ -126,10 +130,12 @@ export default function DepartRegister() {
           <option value="">All months — still to pay</option>
           {monthOptions().map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}
         </select>
+        <select className="input !w-auto" value={grp} onChange={(e) => setGrp(e.target.value)}><option value="">All groups</option>{groups.map((g) => <option key={g} value={g}>{g}</option>)}<option value="__none">No group</option></select>
         <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={onlyDue} onChange={(e) => setOnlyDue(e.target.checked)} /> Only with remaining</label>
         {month && <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={dayCols} onChange={(e) => setDayCols(e.target.checked)} /> Day columns</label>}
         <span className="ml-auto flex flex-wrap gap-1.5">
           <button className="btn-secondary btn-sm" onClick={() => setAtt(picked.length ? picked : v)}><CalendarDays className="h-4 w-4" /> View attendance{picked.length ? ` (${picked.length})` : ''}</button>
+          <button className="btn-sm inline-flex items-center gap-1.5 rounded-md bg-amber-300 px-2.5 font-bold text-amber-950 hover:bg-amber-400 disabled:opacity-50" disabled={!picked.length} title="Tick workers, then give them a group name" onClick={() => setGrpDlg(true)}><Users className="h-4 w-4" /> Group{picked.length ? ` (${picked.length})` : ''}</button>
           <button className="btn-secondary btn-sm" disabled={!picked.length} onClick={() => setRate(picked)}><Tag className="h-4 w-4" /> Set rate{picked.length ? ` (${picked.length})` : ''}</button>
           <button className="btn-secondary btn-sm" onClick={exportCsv}><Download className="h-4 w-4" /> Excel</button>
           <button className="btn-secondary btn-sm" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</button>
@@ -147,6 +153,7 @@ export default function DepartRegister() {
           rowClass={(w) => (w.today && !w.today.out ? 'shadow-[inset_3px_0_0_#10b981]' : undefined)}
           found={(n) => `(${n}) workers found`} />
       )}
+      {grpDlg && <GroupDialog ids={sel} groups={groups} onClose={() => setGrpDlg(false)} onDone={() => setGrpDlg(false)} />}
       {att && q.data && <AttendanceView rows={att} months={q.data.months} dayHours={dh} onClose={() => setAtt(null)} />}
       {pay && <PaySummary rows={pay} pay={(w) => Math.max(0, w.balance)} siteId={siteId} dayHours={dh} onClose={() => setPay(null)} onDone={() => { setPay(null); setSel([]); }} />}
       {rate && <RateDialog rows={rate} onClose={() => setRate(null)} />}
