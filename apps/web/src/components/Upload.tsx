@@ -7,11 +7,12 @@ import { cx } from './ui';
 import { CameraCapture } from './CameraCapture';
 
 /** Photo / document picker: camera on phones, gallery or PDF. Value is a saved file key or a new data URL. */
-export function ImagePick({ label, value, onChange, className, pdf, round, compact }: { label: string; value: string | null | undefined; onChange: (v: string | null) => void; className?: string; pdf?: boolean; round?: boolean; compact?: boolean }) {
+export function ImagePick({ label, value, onChange, className, pdf, round, compact, mini }: { label: string; value: string | null | undefined; onChange: (v: string | null) => void; className?: string; pdf?: boolean; round?: boolean; compact?: boolean; mini?: string }) {
   const cam = useRef<HTMLInputElement>(null);
   const gal = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [cam_, setCam] = useState(false);
+  const [menu, setMenu] = useState(false);
   const pick = async (f?: File) => {
     if (!f) return;
     setBusy(true);
@@ -31,6 +32,28 @@ export function ImagePick({ label, value, onChange, className, pdf, round, compa
       <input ref={cam} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
       <input ref={gal} type="file" accept={pdf ? 'image/*,application/pdf' : 'image/*'} className="hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
     </>
+  );
+  // Smallest: one labelled chip; tap → camera or gallery; once picked shows the thumbnail (✕ to remove).
+  if (mini) return (
+    <span className={cx('relative inline-flex shrink-0', className)}>
+      {src ? (
+        <span className="relative">
+          <a href={src} target="_blank" rel="noreferrer" title={label}>{isPdf ? <span className="flex h-8 w-8 items-center justify-center rounded border border-emerald-300 bg-emerald-50"><FileText className="h-4 w-4" /></span> : <img src={src} alt="" className="h-8 w-8 rounded border-2 border-emerald-400 object-cover" />}</a>
+          <button type="button" className="absolute -right-1.5 -top-1.5 rounded-full bg-white p-0.5 shadow" onClick={() => onChange(null)} aria-label={`Remove ${label}`}><X className="h-3 w-3" /></button>
+        </span>
+      ) : (
+        <button type="button" title={`${label}: camera or gallery`} onClick={() => setMenu(!menu)} className="flex h-8 min-w-[2rem] items-center justify-center gap-0.5 rounded border border-dashed border-slate-300 px-1 text-[10px] font-semibold text-slate-500 hover:border-brand-400 hover:text-brand-700">
+          {busy ? '…' : <><Camera className="h-3 w-3" />{mini}</>}
+        </button>
+      )}
+      {menu && (
+        <span className="absolute right-0 top-9 z-20 flex flex-col overflow-hidden rounded-lg border border-line bg-white text-xs shadow-lg">
+          <button type="button" className="flex items-center gap-1.5 whitespace-nowrap px-3 py-2 hover:bg-slate-50" onClick={() => { setMenu(false); setCam(true); }}><Camera className="h-3.5 w-3.5" /> Camera</button>
+          <button type="button" className="flex items-center gap-1.5 whitespace-nowrap px-3 py-2 hover:bg-slate-50" onClick={() => { setMenu(false); gal.current?.click(); }}><UploadIcon className="h-3.5 w-3.5" /> Gallery</button>
+        </span>
+      )}
+      {inputs}
+    </span>
   );
   // One small row: thumbnail + camera + file (for dense forms).
   if (compact) return (

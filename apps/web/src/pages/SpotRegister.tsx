@@ -99,21 +99,22 @@ export default function SpotRegister() {
       </div>
 
       <div className="overflow-hidden rounded-xl bg-white shadow-fluent">
-        <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-sm">
+        <div><table className="w-full table-fixed text-sm">
           <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-600">
-            <tr><th className="w-10 px-2 py-2 text-right">#</th><th className="w-20 px-2 py-2 text-right">Device ID</th><th className="px-2 py-2">Name *</th><th className="w-36 px-2 py-2 sm:w-44">Mobile</th><th className="w-[92px] px-2 py-2">M / F</th><th className="px-2 py-2" title="Optional: camera or gallery">Photo</th><th className="px-2 py-2" title="Optional">Aadhaar</th><th className="px-2 py-2" title="Optional">PAN</th><th className="w-8" /></tr>
+            <tr><th className="hidden w-10 px-2 py-2 text-right sm:table-cell">#</th><th className="w-14 px-1 py-2 text-right sm:w-20 sm:px-2">ID</th><th className="px-2 py-2">Name *</th><th className="w-28 px-2 py-2 sm:w-40">Mobile</th><th className="w-[76px] px-1 py-2 sm:w-[92px] sm:px-2">M / F</th><th className="hidden w-[132px] px-1 py-2 md:table-cell" title="Optional: camera or gallery">Photo · Proof</th><th className="w-8" /></tr>
           </thead>
           <tbody>
             {rows.map((r, i) => {
               const used = !!(r.name.trim() || r.mobile.trim());
               return (
                 <tr key={i} className="border-t border-slate-100 align-top">
-                  <td className="px-2 py-1.5 text-right text-xs text-slate-400">{i + 1}</td>
-                  <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-brand-700">{r.name.trim() ? pinOf(i) ?? '…' : <span className="text-slate-300">auto</span>}</td>
+                  <td className="hidden px-2 py-1.5 text-right text-xs text-slate-400 sm:table-cell">{i + 1}</td>
+                  <td className="px-1 py-1.5 text-right font-semibold tabular-nums text-brand-700 sm:px-2">{r.name.trim() ? pinOf(i) ?? '…' : <span className="text-slate-300">auto</span>}</td>
                   <td className="px-1 py-1">
                     <input ref={(el) => { box()[`${i}|name`] = el; }} className="input !py-1.5" placeholder={i === 0 ? 'Type a name, or paste a list' : 'Name'} value={r.name}
                       onChange={(e) => set(i, { name: e.target.value })} onKeyDown={key(i, 'name')}
                       onPaste={(e) => { if (paste(i, e.clipboardData.getData('text'))) e.preventDefault(); }} />
+                    {used && <div className="mt-1 md:hidden"><span className="flex gap-1"><ImagePick mini="Ph" label="Photo" value={r.photo ?? null} onChange={(v) => set(i, { photo: v })} /><ImagePick mini="Ad" label="Aadhaar card" value={r.aadhaar ?? null} onChange={(v) => set(i, { aadhaar: v })} /><ImagePick mini="PAN" label="PAN card" value={r.pan ?? null} onChange={(v) => set(i, { pan: v })} /></span></div>}
                     {used && warn[i].length > 0 && <div className={cx('mt-0.5 text-[11px]', warn[i].some((x) => x.startsWith('mobile') || x.startsWith('name')) ? 'text-red-600' : 'text-amber-700')}>{warn[i].join(' · ')}</div>}
                   </td>
                   <td className="px-1 py-1"><input ref={(el) => { box()[`${i}|mobile`] = el; }} className="input !py-1.5 tabular-nums" inputMode="tel" placeholder="10 digits" value={r.mobile} onChange={(e) => set(i, { mobile: e.target.value })} onKeyDown={key(i, 'mobile')} /></td>
@@ -125,9 +126,7 @@ export default function SpotRegister() {
                       ))}
                     </div>
                   </td>
-                  <td className="px-1 py-1"><ImagePick compact label="Photo" value={r.photo ?? null} onChange={(v) => set(i, { photo: v })} /></td>
-                  <td className="px-1 py-1"><ImagePick compact label="Aadhaar card" value={r.aadhaar ?? null} onChange={(v) => set(i, { aadhaar: v })} /></td>
-                  <td className="px-1 py-1"><ImagePick compact label="PAN card" value={r.pan ?? null} onChange={(v) => set(i, { pan: v })} /></td>
+                  <td className="hidden px-1 py-1 md:table-cell"><span className="flex gap-1"><ImagePick mini="Ph" label="Photo" value={r.photo ?? null} onChange={(v) => set(i, { photo: v })} /><ImagePick mini="Ad" label="Aadhaar card" value={r.aadhaar ?? null} onChange={(v) => set(i, { aadhaar: v })} /><ImagePick mini="PAN" label="PAN card" value={r.pan ?? null} onChange={(v) => set(i, { pan: v })} /></span></td>
                   <td className="py-1 pr-1">{used && <button className="btn-ghost btn-sm !px-1.5 text-slate-400 hover:text-red-600" onClick={() => setRows((p) => (p.length > 1 ? p.filter((_, j) => j !== i) : [blank()]))} aria-label="Remove row"><Trash2 className="h-4 w-4" /></button>}</td>
                 </tr>
               );
