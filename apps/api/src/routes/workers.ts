@@ -56,7 +56,7 @@ export default async function workerRoutes(app: FastifyInstance) {
   app.get('/api/workers', async (req: FastifyRequest<{ Querystring: { q?: string; site_id?: string; agency_id?: string; status?: string; police_status?: string } }>) => {
     const { q, site_id, agency_id, status = 'active', police_status } = req.query;
     const scope = siteScope(req, site_id);
-    return sql`select w.id, w.code, w.name, w.mobile, w.gender, w.device_pin, w.photo_file, w.status, w.police_status, w.rate_type, w.rate, w.pay_to, w.site_id, w.agency_id, w.work_type_id, w.joined_on,
+    return sql`select w.id, w.code, w.name, w.mobile, w.gender, w.group_name, w.device_pin, w.photo_file, w.status, w.police_status, w.rate_type, w.rate, w.pay_to, w.site_id, w.agency_id, w.work_type_id, w.joined_on,
         (w.face_descriptor is not null) as has_face,
         (select count(distinct du.device_id)::int from device_users du join devices d on d.id = du.device_id where d.is_active and du.pin = w.device_pin) as on_machines,
         s.name as site_name, a.name as agency_name, t.name as work_type
@@ -165,11 +165,12 @@ export default async function workerRoutes(app: FastifyInstance) {
    * Spot registration: many new workers of one agency at once — only name (+ mobile). Device IDs are the next free
    * numbers; work type / pay settings follow the agency's existing workers. send = also put ID + name on the site's machines.
    */
-  app.post('/api/workers/spot', async (req) => {
+  app.post('/api/workers/spot', { bodyLimit: 80 * 1024 * 1024 }, async (req) => {
     if (req.auth.role === 'viewer') throw badRequest('View-only access');
     const b = parse(z.object({
       agency_id: z.string().uuid(), site_id: z.string().uuid(), send: z.boolean().default(false),
-      rows: z.array(z.object({ name: z.string().trim().min(1).max(120), mobile: z.string().trim().max(20).optional().nullable(), gender: z.enum(['male', 'female']).optional().nullable() })).min(1).max(300),
+      rows: z.array(z.object({ name: z.string().trim().min(1).max(120), mobile: z.string().trim().max(20).optional().nullable(), gender: z.enum(['male', 'female']).optional().nullable(),
+        photo: z.string().max(8_000_000).optional().nullable(), aadhaar: z.string().max(8_000_000).optional().nullable(), pan: z.string().max(8_000_000).optional().nullable() })).min(1).max(300),
     }), req.body);
     assertSite(req, b.site_id);
     const [ag] = await sql`select id, name, is_depart, depart_pay, is_salaried from agencies where id = ${b.agency_id}`;
@@ -189,11 +190,15 @@ export default async function workerRoutes(app: FastifyInstance) {
       const out: { id: string; code: string; name: string; mobile: string | null; gender: string | null; device_pin: string }[] = [];
       for (const r of b.rows) {
         const row = {
+          photo_file: r.photo?.startsWith('data:') ? saveDataUrl(r.photo) : null,
           name: r.name, mobile: r.mobile, gender: r.gender ?? null, agency_id: b.agency_id, site_id: b.site_id, device_pin: String(next++), status: 'active',
           work_type_id: awt?.work_type_id ?? null, pay_to: ag.is_salaried ? 'worker' : ag.is_depart ? (ag.depart_pay === 'person' ? 'worker' : 'agency') : def?.pay_to ?? 'agency', rate_type: def?.rate_type ?? 'day', rate: def?.rate ?? 0,
           joined_on: new Date(Date.now() + 19800000).toISOString().slice(0, 10), created_by: req.auth.id,
         };
         const [w] = await tx`insert into workers ${tx(row)} returning id, code, name, mobile, gender, device_pin`;
+        // Proofs (optional): Aadhaar and PAN pictures from camera or gallery.
+        if (r.aadhaar?.startsWith('data:')) await tx`insert into worker_documents (worker_id, kind, file_key) values (${w.id}, 'aadhaar_front', ${saveDataUrl(r.aadhaar)})`;
+        if (r.pan?.startsWith('data:')) await tx`insert into worker_documents (worker_id, kind, file_key) values (${w.id}, 'pan', ${saveDataUrl(r.pan)})`;
         out.push(w as any);
       }
       return out;
@@ -313,10 +318,12 @@ export default async function workerRoutes(app: FastifyInstance) {
         pay_to: z.enum(['agency', 'worker']).optional(), rate_type: z.enum(['hour', 'day']).optional(), rate: z.coerce.number().min(0).max(100000).optional(),
         employment_type: z.enum(['contract', 'permanent']).optional(), status: z.enum(['active', 'left']).optional(),
         gender: z.enum(['male', 'female', 'other']).optional(),
+        group_name: z.string().trim().max(60).nullable().optional(),
       }),
       remove_from_devices: z.boolean().optional(),
     }), req.body);
     const set: Record<string, unknown> = { ...b.set };
+    if ('group_name' in set) set.group_name = (set.group_name as string | null)?.trim() || null;
     if ('rate' in set && req.auth.role !== 'admin') delete set.rate;
     if (set.site_id) assertSite(req, set.site_id as string);
     // Giving an agency means the agency bills for them, unless told otherwise.

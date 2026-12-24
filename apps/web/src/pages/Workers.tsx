@@ -18,7 +18,7 @@ export default function Workers() {
   const [agency, setAgency] = useState('');
   const [status, setStatus] = useState('active');
   const [q, setQ] = useState('');
-  const [fg, setFg] = useState({ gender: '', police: '', machine: '', face: '' });
+  const [fg, setFg] = useState({ gender: '', police: '', machine: '', face: '', group: '' });
   const [sel, setSel] = useState<string[]>([]);
   const [bulk, setBulk] = useState(false);
   const [del, setDel] = useState(false);
@@ -37,9 +37,11 @@ export default function Workers() {
       && (!fg.gender || (fg.gender === 'none' ? !w.gender : w.gender === fg.gender))
       && (!fg.police || w.police_status === fg.police)
       && (!fg.machine || (fg.machine === 'on' ? w.on_machines > 0 : fg.machine === 'off' ? !!w.device_pin && !w.on_machines : !w.device_pin))
-      && (!fg.face || (fg.face === 'yes' ? w.has_face : !w.has_face)));
+      && (!fg.face || (fg.face === 'yes' ? w.has_face : !w.has_face))
+      && (!fg.group || (fg.group === '__none' ? !w.group_name : w.group_name === fg.group)));
   }, [data, q, fg]);
   const all = data ?? [];
+  const groups = [...new Set(all.map((w) => w.group_name).filter(Boolean) as string[])].sort();
   const stat = (f: (w: any) => boolean) => all.filter(f).length;
 
   const columns: Column<any>[] = [
@@ -58,6 +60,7 @@ export default function Workers() {
     } },
     { key: 'mobile', header: 'Mobile', text: (w) => w.mobile ?? '', groupable: false, hidden: true, cell: (w) => w.mobile ? <a href={`tel:${w.mobile}`} onClick={(e) => e.stopPropagation()} className="tabular-nums text-brand-700 hover:underline">{w.mobile}</a> : <span className="text-slate-300">—</span> },
     { key: 'agency', header: 'Agency', sort: (w) => w.agency_name ?? '', text: (w) => w.agency_name ?? '(not set)', cell: (w) => (w.agency_name ? <span className={cx('rounded-md px-2 py-0.5 text-[11px] font-semibold', tone(w.agency_name))}>{w.agency_name}</span> : <span className="rounded-md bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">not set</span>) },
+    { key: 'group', header: 'Group', sort: (w) => w.group_name ?? '', text: (w) => w.group_name ?? '', cell: (w) => (w.group_name ? <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ring-black/5', tone(w.group_name))}>{w.group_name}</span> : <span className="text-slate-300">—</span>) },
     { key: 'work', header: 'Work', sort: (w) => w.work_type ?? '', text: (w) => w.work_type ?? '', cell: (w) => w.work_type ?? <span className="text-slate-400">—</span> },
     { key: 'site', header: 'Site', sort: (w) => w.site_name ?? '', text: (w) => w.site_name ?? '', hidden: true, cell: (w) => w.site_name ?? <span className="text-slate-400">—</span> },
     { key: 'joined', header: 'Joined', sort: (w) => w.joined_on ?? '', text: (w) => (w.joined_on ? String(w.joined_on).slice(0, 10) : ''), hidden: true, groupable: false, cell: (w) => (w.joined_on ? String(w.joined_on).slice(0, 10).split('-').reverse().join('-') : <span className="text-slate-300">—</span>) },
@@ -93,7 +96,8 @@ export default function Workers() {
         <select className="input !w-auto" value={fg.police} onChange={(e) => setFg({ ...fg, police: e.target.value })}><option value="">Police: all</option>{Object.keys(POLICE).map((k) => <option key={k} value={k}>Police: {k}</option>)}</select>
         <select className="input !w-auto" value={fg.machine} onChange={(e) => setFg({ ...fg, machine: e.target.value })}><option value="">Machine: all</option><option value="on">On machine</option><option value="off">Not on machine</option><option value="noid">No Device ID</option></select>
         <select className="input !w-auto" value={fg.face} onChange={(e) => setFg({ ...fg, face: e.target.value })}><option value="">Face: all</option><option value="yes">Mobile face saved</option><option value="no">No mobile face</option></select>
-        {Object.values(fg).some(Boolean) && <button className="btn-ghost btn-sm" onClick={() => setFg({ gender: '', police: '', machine: '', face: '' })}>Clear</button>}
+        <select className="input !w-auto" value={fg.group} onChange={(e) => setFg({ ...fg, group: e.target.value })}><option value="">Group: all</option>{groups.map((g) => <option key={g} value={g}>Group: {g}</option>)}<option value="__none">No group</option></select>
+        {Object.values(fg).some(Boolean) && <button className="btn-ghost btn-sm" onClick={() => setFg({ gender: '', police: '', machine: '', face: '', group: '' })}>Clear</button>}
       </div>
       <div className="mb-2 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 rounded-xl bg-white px-3 py-2 text-sm shadow-fluent">
         <span className="text-slate-600">Workers : <b className="text-slate-900">{all.length}</b></span>
@@ -134,18 +138,20 @@ export default function Workers() {
         </Modal>
       )}
       {del && <DeleteWorkers ids={sel} label={`${sel.length} worker(s)`} onClose={() => setDel(false)} onDone={() => setSel([])} />}
-      {bulk && <BulkEdit ids={sel} onClose={() => setBulk(false)} onDone={() => { setBulk(false); setSel([]); }} />}
+      {bulk && <BulkEdit ids={sel} groups={groups} onClose={() => setBulk(false)} onDone={() => { setBulk(false); setSel([]); }} />}
     </div>
   );
 }
 
 /** Set agency / work type / site / pay for all selected workers. Only the fields you change are saved. */
-function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => void }) {
+function BulkEdit({ ids, groups, onClose, onDone }: { ids: string[]; groups: string[]; onClose: () => void; onDone: () => void }) {
   const agencies = useAgencies().data ?? [];
   const types = useWorkTypes().data ?? [];
   const isAdmin = useIsAdmin();
   const KEEP = '__keep';
   const [rm, setRm] = useState(false);
+  const [grp, setGrp] = useState('');
+  const [noGrp, setNoGrp] = useState(false);
   const [f, setF] = useState({ agency_id: KEEP, work_type_id: KEEP, site_id: KEEP, pay_to: KEEP, rate_type: KEEP, rate: '', employment_type: KEEP, status: KEEP, gender: KEEP });
   const save = useSave({ invalidate: ['workers', 'agencies', 'worker'], onSuccess: onDone });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
@@ -159,6 +165,8 @@ function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void
   if (f.employment_type !== KEEP) body.employment_type = f.employment_type;
   if (f.status !== KEEP) body.status = f.status;
   if (f.gender !== KEEP) body.gender = f.gender;
+  if (noGrp) body.group_name = null;
+  else if (grp.trim()) body.group_name = grp.trim();
   const keep = <option value={KEEP}>— keep as is —</option>;
   return (
     <Modal open onClose={onClose} title={`Change ${ids.length} worker(s)`} footer={<>
@@ -169,6 +177,13 @@ function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void
         <Field label="Agency" className="sm:col-span-2"><select className="input" value={f.agency_id} onChange={set('agency_id')}>{keep}<option value="">No agency (direct)</option>{agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
         <Field label="Type of work"><select className="input" value={f.work_type_id} onChange={set('work_type_id')}>{keep}<option value="">— none —</option>{types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
         <Field label="Paid to" hint={f.agency_id !== KEEP && f.agency_id ? 'Choosing an agency sets this to Agency' : undefined}><select className="input" value={f.pay_to} onChange={set('pay_to')}>{keep}<option value="agency">Agency</option><option value="worker">Worker directly</option></select></Field>
+        <Field label="Group name" hint="Blank = keep as is" className="sm:col-span-2">
+          <div className="flex items-center gap-2">
+            <input className="input" list="worker-groups" placeholder="e.g. Shuttering team, Night shift…" value={grp} disabled={noGrp} onChange={(e) => setGrp(e.target.value)} />
+            <datalist id="worker-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
+            <label className="flex shrink-0 items-center gap-1.5 text-xs"><input type="checkbox" checked={noGrp} onChange={(e) => setNoGrp(e.target.checked)} /> Remove group</label>
+          </div>
+        </Field>
         <Field label="Gender (M / F)"><select className="input" value={f.gender} onChange={set('gender')}>{keep}<option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select></Field>
         <Field label="Employment"><select className="input" value={f.employment_type} onChange={set('employment_type')}>{keep}<option value="contract">Contract based</option><option value="permanent">Permanent</option></select></Field>
         {isAdmin && <>

@@ -15,7 +15,7 @@ import { Empty, Field, Loading, Modal, Spinner, cx } from '@/components/ui';
 
 type Month = { from: string; to: string; label: string; present: number; hours: number; days: number; ot: number; short: number; miss_ok: number; miss_absent: number; earned: number; paid: number; balance: number };
 type DayX = { h: number; ot: number; st: string; n: string[] };
-export type Row = { salary?: number | null; salary_basis?: string | null; mobile?: string | null; gender?: string | null; last_punch?: string | null; today?: { in: string; out: string | null } | null; id: string; code: string; device_pin: string | null; name: string; agency_id: string; agency_name: string; present: number; hours: number; days: number; basis: string; rate: number; earned: number; paid: number; last_paid: string | null; balance: number; due_months: string[]; months: Month[]; att: Record<string, number>; ot: number; short: number; miss_ok: number; miss_absent: number; ruled: boolean; attx?: Record<string, DayX>; raw: Record<string, string>; base_rate: number; rate_hist: { rate: number; from: string }[] };
+export type Row = { group_name?: string | null; salary?: number | null; salary_basis?: string | null; mobile?: string | null; gender?: string | null; last_punch?: string | null; today?: { in: string; out: string | null } | null; id: string; code: string; device_pin: string | null; name: string; agency_id: string; agency_name: string; present: number; hours: number; days: number; basis: string; rate: number; earned: number; paid: number; last_paid: string | null; balance: number; due_months: string[]; months: Month[]; att: Record<string, number>; ot: number; short: number; miss_ok: number; miss_absent: number; ruled: boolean; attx?: Record<string, DayX>; raw: Record<string, string>; base_rate: number; rate_hist: { rate: number; from: string }[] };
 const sumBy = (rows: Row[], f: (r: Row) => number) => rows.reduce((s, r) => s + (Number(f(r)) || 0), 0);
 const monthOptions = () => { const out: { v: string; l: string }[] = []; const t = todayIST(); for (let i = 0; i < 12; i++) { const d = new Date(Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1 - i, 1)); out.push({ v: d.toISOString().slice(0, 7), l: d.toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }) }); } return out; };
 
@@ -25,6 +25,7 @@ export default function Depart() {
   const [month, setMonth] = useState('');
   const [agencyId, setAgencyId] = useState('');
   const [onlyDue, setOnlyDue] = useState(true);
+  const [grp, setGrp] = useState('');
   const q = useQuery({ queryKey: ['depart', month, siteId, agencyId], queryFn: () => api.get<{ day_hours: number; agencies: any[]; months: { from: string; to: string; label: string }[]; from: string; to: string; rows: Row[] }>(`/api/depart${qs({ month, site_id: siteId, agency_id: agencyId })}`) });
   const all = useQuery({ queryKey: ['depart-agencies'], queryFn: () => api.get<any[]>('/api/depart/agencies') });
   const [sel, setSel] = useState<string[]>([]);
@@ -44,7 +45,8 @@ export default function Depart() {
   const agencyMode = !!agency && toAgency.has(agency.id);
   const byAgency = (w: Row) => toAgency.has(w.agency_id);
   const ruled = (q.data?.rows ?? []).some((w) => w.ruled);
-  const rows = (q.data?.rows ?? []).filter((w) => agencyMode || !onlyDue || (byAgency(w) ? w.earned > 0 : w.balance > 0) || (!!w.salary_basis && w.salary == null) || sel.includes(w.id));
+  const groups = [...new Set((q.data?.rows ?? []).map((w) => w.group_name).filter(Boolean) as string[])].sort();
+  const rows = (q.data?.rows ?? []).filter((w) => !grp || (grp === '__none' ? !w.group_name : w.group_name === grp)).filter((w) => agencyMode || !onlyDue || (byAgency(w) ? w.earned > 0 : w.balance > 0) || (!!w.salary_basis && w.salary == null) || sel.includes(w.id));
   const pay = (w: Row) => Number(amt[w.id]) || 0;
   const select = (ids: string[]) => {
     // A newly ticked worker gets his whole balance as the amount; change it in the grid or in the popup.
@@ -60,6 +62,7 @@ export default function Depart() {
     { key: 'pin', header: 'ID', cell: (w) => (w.device_pin ? <span className="inline-block min-w-[2rem] rounded bg-slate-800 px-1.5 text-center text-[11px] font-bold text-white">{w.device_pin}</span> : '—'), sort: (w) => (w.device_pin ? Number(w.device_pin) || w.device_pin : null), text: (w) => w.device_pin ?? '', className: 'text-center', groupable: false },
     { key: 'name', header: 'Name', cell: (w) => <button className="text-left hover:underline" title="Open pay history and attendance" onClick={(e) => { e.stopPropagation(); setCard(w); }}><b className="text-brand-800">{w.name}</b> <span className="text-[10px] text-slate-400">{w.code}</span></button>, sort: (w) => w.name, text: (w) => w.name, groupable: false },
     { key: 'agency', header: 'Agency', cell: (w) => <span className={cx(chip, tone(w.agency_name))}>{w.agency_name}</span>, sort: (w) => w.agency_name, text: (w) => w.agency_name },
+    { key: 'group', header: 'Group', cell: (w) => (w.group_name ? <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', tone(w.group_name))}>{w.group_name}</span> : <span className="text-slate-300">—</span>), sort: (w) => w.group_name ?? '', text: (w) => w.group_name ?? '' },
     { key: 'present', groupable: false, header: 'Days', cell: (w) => <b className="text-emerald-800">{w.present}</b>, sort: (w) => w.present, className: 'text-right', total: (x) => sumBy(x, (w) => w.present) },
     { key: 'hours', groupable: false, header: 'Hours', cell: (w) => n2(w.hours), sort: (w) => w.hours, className: 'text-right', total: (x) => n2(sumBy(x, (w) => w.hours)) },
     { key: 'days', groupable: false, header: `÷${dh} days`, cell: (w) => <span className="rounded bg-brand-50 px-1.5 font-bold text-brand-800">{n2(w.days)}</span>, sort: (w) => w.days, className: 'text-right', total: (x) => n2(sumBy(x, (w) => w.days)) },
@@ -103,6 +106,7 @@ export default function Depart() {
           {monthOptions().map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}
         </select>
         {agency && <button className={cx('btn-sm', agency.att_rules?.enabled ? 'btn-primary' : 'btn-secondary')} title="Attendance rules of this agency" onClick={() => setRules(true)}><Settings2 className="h-4 w-4" /> Rules{agency.att_rules?.enabled ? ' · ON' : ''}</button>}
+        {groups.length > 0 && <select className="input !w-auto" value={grp} onChange={(e) => setGrp(e.target.value)}><option value="">All groups</option>{groups.map((g) => <option key={g} value={g}>{g}</option>)}<option value="__none">No group</option></select>}
         <label className="flex items-center gap-1.5 text-xs text-slate-600"><input type="checkbox" checked={onlyDue} onChange={(e) => setOnlyDue(e.target.checked)} /> Only with balance</label>
         {label && <span className="text-xs text-slate-500">{label}</span>}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">

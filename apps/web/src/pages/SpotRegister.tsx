@@ -6,8 +6,9 @@ import { api, useSave } from '@/lib/api';
 import { useAgencies, useSiteId, useSites, useWorkers } from '@/lib/hooks';
 import { waLink } from '@/lib/payout';
 import { Empty, Modal, Spinner, cx } from '@/components/ui';
+import { ImagePick } from '@/components/Upload';
 
-type Row = { name: string; mobile: string; gender: 'male' | 'female' };
+type Row = { name: string; mobile: string; gender: 'male' | 'female'; photo?: string | null; aadhaar?: string | null; pan?: string | null };
 const blank = (g: Row['gender'] = 'male'): Row => ({ name: '', mobile: '', gender: g });
 const digits = (s: string) => s.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '');
 
@@ -76,7 +77,7 @@ export default function SpotRegister() {
   };
 
   const save = useSave({ invalidate: ['workers', 'next-device-id', 'devices'], onSuccess: (r: any) => { setResult(r); setRows([blank()]); } });
-  const submit = (send: boolean) => save.mutate({ method: 'post', url: '/api/workers/spot', body: { agency_id: agencyId, site_id: siteId, send, rows: filled.map((r) => ({ name: r.name.trim(), mobile: r.mobile.trim() || null, gender: r.gender })) } });
+  const submit = (send: boolean) => save.mutate({ method: 'post', url: '/api/workers/spot', body: { agency_id: agencyId, site_id: siteId, send, rows: filled.map((r) => ({ name: r.name.trim(), mobile: r.mobile.trim() || null, gender: r.gender, photo: r.photo ?? null, aadhaar: r.aadhaar ?? null, pan: r.pan ?? null })) } });
   const agency = agencies.find((a) => a.id === agencyId);
 
   return (
@@ -98,9 +99,9 @@ export default function SpotRegister() {
       </div>
 
       <div className="overflow-hidden rounded-xl bg-white shadow-fluent">
-        <table className="w-full text-sm">
+        <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-sm">
           <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-600">
-            <tr><th className="w-10 px-2 py-2 text-right">#</th><th className="w-20 px-2 py-2 text-right">Device ID</th><th className="px-2 py-2">Name *</th><th className="w-36 px-2 py-2 sm:w-44">Mobile</th><th className="w-[92px] px-2 py-2">M / F</th><th className="w-8" /></tr>
+            <tr><th className="w-10 px-2 py-2 text-right">#</th><th className="w-20 px-2 py-2 text-right">Device ID</th><th className="px-2 py-2">Name *</th><th className="w-36 px-2 py-2 sm:w-44">Mobile</th><th className="w-[92px] px-2 py-2">M / F</th><th className="px-2 py-2" title="Optional: camera or gallery">Photo</th><th className="px-2 py-2" title="Optional">Aadhaar</th><th className="px-2 py-2" title="Optional">PAN</th><th className="w-8" /></tr>
           </thead>
           <tbody>
             {rows.map((r, i) => {
@@ -124,12 +125,15 @@ export default function SpotRegister() {
                       ))}
                     </div>
                   </td>
+                  <td className="px-1 py-1"><ImagePick compact label="Photo" value={r.photo ?? null} onChange={(v) => set(i, { photo: v })} /></td>
+                  <td className="px-1 py-1"><ImagePick compact label="Aadhaar card" value={r.aadhaar ?? null} onChange={(v) => set(i, { aadhaar: v })} /></td>
+                  <td className="px-1 py-1"><ImagePick compact label="PAN card" value={r.pan ?? null} onChange={(v) => set(i, { pan: v })} /></td>
                   <td className="py-1 pr-1">{used && <button className="btn-ghost btn-sm !px-1.5 text-slate-400 hover:text-red-600" onClick={() => setRows((p) => (p.length > 1 ? p.filter((_, j) => j !== i) : [blank()]))} aria-label="Remove row"><Trash2 className="h-4 w-4" /></button>}</td>
                 </tr>
               );
             })}
           </tbody>
-        </table>
+        </table></div>
         <div className="border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500">Enter = next box · a new row appears as you type (same M/F as the row above) · paste many lines from Excel / WhatsApp at once (an F or Female in the line marks Female).</div>
       </div>
 

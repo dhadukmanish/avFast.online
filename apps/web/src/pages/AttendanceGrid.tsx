@@ -11,7 +11,7 @@ import { Empty, Loading, cx } from '@/components/ui';
 import { Avatar } from '@/components/Timesheet';
 
 type Day = { date: string; first: string | null; last: string | null; punches: number; hours: number; missingOut: boolean; overridden?: boolean; note?: string | null };
-type Reg = { worker: { id: string; code: string; name: string; photo_file: string | null; agency_name: string | null; site_id: string | null; work_type: string | null; device_pin: string | null; gender?: string | null; mobile?: string | null }; days: Day[] };
+type Reg = { worker: { id: string; code: string; name: string; photo_file: string | null; agency_name: string | null; site_id: string | null; work_type: string | null; device_pin: string | null; gender?: string | null; mobile?: string | null; group_name?: string | null }; days: Day[] };
 type Line = { id: string; date: string; w: Reg['worker']; d: Day | null; status: Status };
 type Status = 'Present' | 'OUT missing' | 'Absent' | 'Corrected';
 
@@ -94,6 +94,7 @@ export function AttendanceGrid({ onFix }: { onFix: (w: { id: string; name: strin
     { key: 'name', header: 'Worker', cell: (l) => <span className="flex items-center gap-2"><Avatar name={l.w.name} file={l.w.photo_file} size={22} /><span className="font-semibold text-slate-900">{l.w.name}</span><span className="text-[10px] text-slate-400">{l.w.code}</span></span>, sort: (l) => l.w.name, text: (l) => l.w.name },
     { key: 'gender', header: 'M/F', className: 'text-center', cell: (l) => (l.w.gender ? <span className={cx('rounded px-1 text-[10px] font-bold', l.w.gender === 'female' ? 'bg-pink-100 text-pink-800' : 'bg-sky-100 text-sky-800')}>{l.w.gender === 'female' ? 'F' : 'M'}</span> : dash), text: (l) => (l.w.gender === 'female' ? 'F' : l.w.gender ? 'M' : '') },
     { key: 'agency', header: 'Agency', cell: (l) => <span className={cx(chip, tone(l.w.agency_name))}>{l.w.agency_name ?? 'Direct'}</span>, sort: (l) => l.w.agency_name ?? '', text: (l) => l.w.agency_name ?? 'Direct' },
+    { key: 'group', header: 'Group', cell: (l) => (l.w.group_name ? <span className={cx(chip, tone(l.w.group_name))}>{l.w.group_name}</span> : dash), text: (l) => l.w.group_name ?? '', sort: (l) => l.w.group_name ?? '' },
     { key: 'work', header: 'Work', cell: (l) => l.w.work_type ?? dash, text: (l) => l.w.work_type ?? '', hidden: true },
     { key: 'in', header: 'IN', className: 'text-center', cell: (l) => (l.d?.first ? <span className={cx('rounded px-1.5 py-0.5 font-semibold tabular-nums', isLate(l) ? 'bg-red-100 text-red-800' : 'bg-emerald-50 text-emerald-800')}>{l.d.first}</span> : dash), sort: (l) => minutes(l.d?.first ?? null) ?? '', text: (l) => l.d?.first ?? '', groupable: false },
     { key: 'out', header: 'OUT', className: 'text-center', cell: (l) => (l.d?.last ? <span className="rounded bg-sky-50 px-1.5 py-0.5 font-semibold tabular-nums text-sky-800">{l.d.last}</span> : l.d ? <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">missing</span> : dash), sort: (l) => minutes(l.d?.last ?? null) ?? '', text: (l) => l.d?.last ?? '', groupable: false },
