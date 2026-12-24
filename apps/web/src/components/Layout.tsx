@@ -55,6 +55,11 @@ const TITLES: [RegExp, string][] = [
   [/^\/agencies/, 'Agencies'], [/^\/sites/, 'Sites'], [/^\/masters/, 'Masters'], [/^\/devices/, 'Devices'], [/^\/users/, 'Users'], [/^\/settings/, 'Settings'], [/^\/account/, 'Account'],
 ];
 
+// Coloured icons per menu group (text stays dark; only the icon takes the colour).
+const ICON_TONE: Record<string, string> = {
+  Daily: '[&_svg]:text-sky-600', Money: '[&_svg]:text-emerald-600', Masters: '[&_svg]:text-amber-600', Admin: '[&_svg]:text-violet-600',
+};
+
 /** Menus that can never be hidden (else Settings could not be reached again). */
 export const ALWAYS_SHOWN = ['/settings'];
 
@@ -96,7 +101,7 @@ function Sidebar({ onNavigate, collapsed = false, onToggle }: { onNavigate?: () 
           <div key={section}>
             {collapsed ? <div className="mx-2 my-2 border-t border-slate-300" /> : <div className="mx-3 mb-1 mt-4 text-[11px] font-semibold text-slate-500">{section}</div>}
             {items.map((i) => (
-              <NavLink key={i.to} to={i.to} end={i.end} onClick={onNavigate} title={collapsed ? i.label : undefined} className={({ isActive }) => cx('relative my-0.5 flex items-center gap-3 rounded-md py-2 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-300', collapsed ? 'justify-center px-0' : 'px-3',
+              <NavLink key={i.to} to={i.to} end={i.end} onClick={onNavigate} title={collapsed ? i.label : undefined} className={({ isActive }) => cx('relative my-0.5 flex items-center gap-3 rounded-md py-2 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-300 [&_svg]:stroke-[2.25]', collapsed ? 'justify-center px-0' : 'px-3', !i.hot && ICON_TONE[section],
                 i.hot ? (isActive ? 'bg-brand-700 font-semibold text-white shadow-fluent' : 'bg-brand-600 font-semibold text-white shadow-sm hover:bg-brand-700')
                   : isActive ? cx('bg-white font-semibold text-brand-700 shadow-fluent', !collapsed && 'before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[3px] before:rounded-full before:bg-brand-600') : 'hover:bg-white/60 hover:text-slate-900')}>
                 {i.icon}

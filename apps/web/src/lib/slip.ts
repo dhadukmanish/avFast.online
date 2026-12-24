@@ -81,17 +81,19 @@ export function drawSlipPage(d: SlipData): { url: string; w: number; h: number }
     const [bg, fg, mark] = k === 'future' ? ['#F3F4F6', '#9CA3AF', '']
       : k === 'absent' ? ['#FEE2E2', '#B91C1C', '✗']
       : k === 'full' || k === 'set' ? ['#D1FAE5', '#047857', '✓']
-      : k === 'short' ? ['#FEF3C7', '#92400E', '½']
+      : k === 'short' ? ['#FEF3C7', '#92400E', '']
       : ['#FFEDD5', '#9A3412', '!'];
     box(x, yy, cell - 10, ch - 10, 14, bg);
     text(String(Number(day.date.slice(8))), x + 14, yy + 34, 26, '#374151', 700);
-    if (mark) text(mark, x + (cell - 10) / 2, yy + ch - 34, 46, fg, 800, 'center');
-    if (day.hours > 0 && k !== 'full') text(`${Math.round(day.hours * 10) / 10}h`, x + cell - 22, yy + 34, 20, fg, 700, 'right');
+    // Fewer hours: the hours themselves, big, on an amber day.
+    if (k === 'short' && day.hours > 0) text(`${Math.round(day.hours * 10) / 10}h`, x + (cell - 10) / 2, yy + ch - 34, 38, fg, 800, 'center');
+    else if (mark) text(mark, x + (cell - 10) / 2, yy + ch - 34, 46, fg, 800, 'center');
+    if (day.hours > 0 && k !== 'full' && k !== 'short') text(`${Math.round(day.hours * 10) / 10}h`, x + cell - 22, yy + 34, 20, fg, 700, 'right');
   });
   y += weeks * ch + 10;
   // Legend
-  const lg: [string, string, string][] = [['✓', 'પૂરો દિવસ', '#047857'], ['½', 'ઓછા કલાક', '#92400E'], ['!', 'OUT નથી', '#9A3412'], ['✗', 'ગેરહાજર', '#B91C1C']];
-  lg.forEach(([m, t, col], i) => { const x = P + i * ((W - P * 2) / 4); text(m, x, y + 34, 36, col, 800); text(t, x + 40, y + 32, 26, '#374151', 600); });
+  const lg: [string, string, string][] = [['✓', 'પૂરો દિવસ', '#047857'], ['6h', 'ઓછા કલાક', '#92400E'], ['!', 'OUT નથી', '#9A3412'], ['✗', 'ગેરહાજર', '#B91C1C']];
+  lg.forEach(([m, t, col], i) => { const x = P + i * ((W - P * 2) / 4); text(m, x, y + 34, m.length > 1 ? 28 : 36, col, 800); text(t, x + (m.length > 1 ? 52 : 40), y + 32, 26, '#374151', 600); });
   y += 80;
   // Payments
   if (payRows) {
