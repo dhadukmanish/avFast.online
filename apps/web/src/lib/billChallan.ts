@@ -1,9 +1,18 @@
 import { pen, type Page } from './agencyReport';
 
 export type Lang = 'en' | 'gu';
-export type BLine = { description: string; qty: number | null; unit: string | null; rate: number | null; amount: number };
+export type BLine = { description: string; qty: number | null; unit: string | null; qty2: number | null; unit2: string | null; rate: number | null; amount: number };
+/** Units offered in the bill form (a unit typed earlier on a bill is kept too). */
+export const UNITS = ['NA - Not Applicable', 'Nos - Numbers', 'HRS - Hours', 'Days', 'Months', 'Sqft', 'Sqm', 'Rft', 'Rmt', 'Cft', 'Cum', 'Kg', 'Ton', 'Ltr', 'Bag', 'Set', 'Trip', 'Load', 'LS - Lumpsum'];
+/** "8 HRS × 1" style text for a line's quantities; NA units are left out. */
+export function qtyText(l: Pick<BLine, 'qty' | 'unit' | 'qty2' | 'unit2'>) {
+  const u = (x: string | null) => (x && !/^NA\b/i.test(x) ? ` ${x.split(' - ')[0]}` : '');
+  if (l.qty == null) return '';
+  const a = `${Math.round(l.qty * 1000) / 1000}${u(l.unit)}`;
+  return l.qty2 != null && l.qty2 !== 1 ? `${a} × ${Math.round(l.qty2 * 1000) / 1000}${u(l.unit2)}` : a;
+}
 export type BPay = { id: string; pay_date: string; amount: number; mode: string; reference: string | null };
-export type Bill = { id: string; bill_no: number; agency_id: string; agency_name: string; agency_mobile: string | null; site_id: string | null; bill_date: string; ref_no: string | null; note: string | null; total: number; paid: number; balance: number; lines: BLine[]; payments: BPay[] };
+export type Bill = { id: string; bill_no: number; agency_id: string; agency_name: string; agency_mobile: string | null; site_id: string | null; bill_date: string; ref_no: string | null; note: string | null; total: number; paid: number; balance: number; bill_kind: 'parent' | 'child'; parent_id: string | null; parent_no: number | null; lines: BLine[]; payments: BPay[] };
 
 const T = {
   en: { bill: 'BILL', statement: 'ACCOUNT STATEMENT', no: 'Bill no', date: 'Date', ref: 'Ref', item: 'Item', qty: 'Qty', rate: 'Rate', amt: 'Amount', total: 'Bill total', pays: 'Payments', paid: 'Paid', bal: 'Balance to pay', done: 'Fully paid', billed: 'Total billed', bills: 'Bills', modes: { cash: 'Cash', bank: 'Bank', upi: 'UPI', cheque: 'Cheque' } as Record<string, string> },
@@ -54,6 +63,7 @@ export function drawBill(b: Bill, site: string, lang: Lang): Page {
   if (b.ref_no) text(`${t.ref}: ${b.ref_no}`, W - P, y, 30, '#374151', 700, 'right');
   y += 36;
   const cx = [P + 20, P + 560, P + 760, W - P - 20];
+  if (b.bill_kind === 'child' && b.parent_no) { text(lang === 'gu' ? `મુખ્ય બિલ #${b.parent_no} નું પેટા બિલ` : `Child bill of #${b.parent_no}`, P, y + 8, 26, '#7C3AED', 700); y += 40; }
   box(P, y, W - P * 2, 58, 12, '#4F52B2');
   text(t.item, cx[0], y + 40, 26, '#FFFFFF', 700);
   text(t.qty, cx[1], y + 40, 26, '#FFFFFF', 700, 'right');
@@ -62,8 +72,8 @@ export function drawBill(b: Bill, site: string, lang: Lang): Page {
   y += 64;
   b.lines.forEach((l, i) => {
     box(P, y, W - P * 2, 62, 10, i % 2 ? '#F9FAFB' : '#FFFFFF');
-    text(l.description, cx[0], y + 41, 28, '#111827', 700, 'left', l.qty != null ? 380 : 640);
-    if (l.qty != null) text(`${num(l.qty)}${l.unit ? ` ${l.unit}` : ''}`, cx[1], y + 41, 26, '#374151', 600, 'right');
+    text(l.description, cx[0], y + 41, 28, '#111827', 700, 'left', l.qty != null ? 260 : 640);
+    if (l.qty != null) text(qtyText(l), cx[1], y + 41, 24, '#374151', 600, 'right', 260);
     if (l.rate != null) text(rs(l.rate), cx[2], y + 41, 26, '#374151', 600, 'right');
     text(rs(l.amount), cx[3], y + 41, 28, '#111827', 800, 'right');
     y += 68;
@@ -119,7 +129,7 @@ export function drawStatement(agency: string, bills: Bill[], site: string, lang:
   y += 62;
   [...bills].sort((a, b) => a.bill_date.localeCompare(b.bill_date)).forEach((b, i) => {
     box(P, y, W - P * 2, 56, 10, b.balance > 0.009 ? (i % 2 ? '#FFFFFF' : '#F9FAFB') : '#ECFDF5');
-    text(`#${b.bill_no}`, cx[0], y + 38, 28, '#3D3F9A', 800);
+    text(`#${b.bill_no}${b.parent_no ? ` ↳${b.parent_no}` : ''}`, cx[0], y + 38, 26, '#3D3F9A', 800);
     text(dmy(b.bill_date), cx[1], y + 38, 26, '#111827', 600);
     text(rs(b.total), cx[2], y + 38, 26, '#111827', 700, 'right');
     text(rs(b.paid), cx[3], y + 38, 26, '#047857', 700, 'right');
