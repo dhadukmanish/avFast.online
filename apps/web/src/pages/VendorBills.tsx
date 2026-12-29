@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Eye, FileText, Image as ImageIcon, IndianRupee, Pencil, Plus, Send, Trash2 } from 'lucide-react';
+import { Download, Eye, FileText, Image as ImageIcon, IndianRupee, Pencil, Plus, Send, Trash2, Unlock } from 'lucide-react';
 import { fmtDate, money, todayIST } from '@afb/shared';
 import { api, qs, useSave } from '@/lib/api';
 import { useAgencies, useSiteId } from '@/lib/hooks';
@@ -28,7 +28,7 @@ export default function VendorBills() {
   const q = useQuery({ queryKey: ['vendor-bills', siteId], queryFn: () => api.get<{ bills: Bill[] }>(`/api/vendor-bills${qs({ site_id: siteId })}`) });
   const all = q.data?.bills ?? [];
   const bills = all.filter((b) => (!agencyId || b.agency_id === agencyId) && (status === 'all' || (status === 'due' ? b.balance > 0.009 : b.balance <= 0.009)));
-  const sum = (k: 'total' | 'paid' | 'balance') => r2(bills.reduce((s, b) => s + b[k], 0));
+  const sum = (k: 'total' | 'paid' | 'balance' | 'hold_left' | 'due_now') => r2(bills.reduce((s, b) => s + b[k], 0));
   // Per agency balance chips (all bills, not only the filtered ones).
   const byAgency = useMemo(() => {
     const m = new Map<string, { id: string; name: string; bal: number; n: number }>();
@@ -47,10 +47,12 @@ export default function VendorBills() {
     { key: 'total', header: 'Total', className: 'text-right', sort: (b) => b.total, total: (x) => money(x.reduce((s, b) => s + b.total, 0)), cell: (b) => <span className="font-semibold tabular-nums">{money(b.total)}</span> },
     { key: 'paid', header: 'Paid', className: 'text-right', sort: (b) => b.paid, total: (x) => money(x.reduce((s, b) => s + b.paid, 0)), cell: (b) => <span className="tabular-nums text-[#0E700E]">{money(b.paid)}</span> },
     { key: 'balance', header: 'Balance', className: 'text-right', sort: (b) => b.balance, total: (x) => money(x.reduce((s, b) => s + b.balance, 0)), cell: (b) => <span className={cx('font-bold tabular-nums', b.balance > 0.009 ? 'text-[#B10E1C]' : 'text-[#0E700E]')}>{money(b.balance)}</span> },
-    { key: 'st', header: 'Status', cell: (b) => b.balance <= 0.009 ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">Paid</span> : b.paid > 0 ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">Part paid</span> : <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-800">Unpaid</span> },
+    { key: 'hold', header: 'On hold', className: 'text-right', sort: (b) => b.hold_left, total: (x) => money(x.reduce((s, b) => s + b.hold_left, 0)), cell: (b) => b.hold > 0 ? <span className={cx('tabular-nums', b.hold_left > 0.009 ? 'font-semibold text-amber-700' : 'text-slate-400 line-through')} title={`Hold ${money(b.hold)} · released ${money(b.released)}`}>{money(b.hold_left > 0.009 ? b.hold_left : b.hold)}</span> : '' },
+    { key: 'due', header: 'Pay now', className: 'text-right', sort: (b) => b.due_now, total: (x) => money(x.reduce((s, b) => s + b.due_now, 0)), cell: (b) => <span className={cx('font-bold tabular-nums', b.due_now > 0.009 ? 'text-[#B10E1C]' : 'text-slate-400')}>{money(b.due_now)}</span> },
+    { key: 'st', header: 'Status', cell: (b) => b.balance > 0.009 && b.due_now <= 0.009 ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">On hold</span> : b.balance <= 0.009 ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">Paid</span> : b.paid > 0 ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">Part paid</span> : <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-800">Unpaid</span> },
     { key: 'act', header: '', groupable: false, cell: (b) => (
       <span className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-        {b.balance > 0.009 && <button className="btn-sm inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 font-semibold text-white hover:bg-emerald-700" onClick={() => setPay({ agencyId: b.agency_id, billId: b.id })}><IndianRupee className="h-3.5 w-3.5" /> Pay</button>}
+        {b.due_now > 0.009 && <button className="btn-sm inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 font-semibold text-white hover:bg-emerald-700" onClick={() => setPay({ agencyId: b.agency_id, billId: b.id })}><IndianRupee className="h-3.5 w-3.5" /> Pay</button>}
         <button className="btn-ghost btn-sm" title="WhatsApp / download" onClick={() => setSend({ agencyId: b.agency_id, billId: b.id })}><Send className="h-4 w-4 text-emerald-700" /></button>
         <button className="btn-ghost btn-sm" title="Open" onClick={() => setView(b.id)}><Eye className="h-4 w-4" /></button>
       </span>
@@ -69,7 +71,7 @@ export default function VendorBills() {
         </div>
         <span className="ml-auto flex flex-wrap gap-1.5">
           {agencyId && <button className="btn-secondary btn-sm" onClick={() => setSend({ agencyId })}><Send className="h-4 w-4 text-emerald-700" /> Statement</button>}
-          <button className="btn-sm inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50" disabled={!all.some((b) => b.balance > 0.009)} onClick={() => setPay({ agencyId: agencyId || (byAgency.find((a) => a.bal > 0)?.id ?? '') })}><IndianRupee className="h-4 w-4" /> Pay</button>
+          <button className="btn-sm inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50" disabled={!all.some((b) => b.due_now > 0.009)} onClick={() => setPay({ agencyId: agencyId || (all.find((b) => b.due_now > 0.009)?.agency_id ?? '') })}><IndianRupee className="h-4 w-4" /> Pay</button>
           <button className="btn-primary btn-sm" onClick={() => setEdit('new')}><Plus className="h-4 w-4" /> New bill</button>
         </span>
       </div>
@@ -77,7 +79,9 @@ export default function VendorBills() {
         <span className="text-slate-600">Bills : <b>{bills.length}</b></span>
         <span className="text-slate-600">Billed : <b className="tabular-nums">{money(sum('total'))}</b></span>
         <span className="text-slate-600">Paid : <b className="tabular-nums text-[#0E700E]">{money(sum('paid'))}</b></span>
-        <span className="text-slate-600">Balance : <b className="tabular-nums text-[#B10E1C]">{money(sum('balance'))}</b></span>
+        <span className="text-slate-600">Balance : <b className="tabular-nums">{money(sum('balance'))}</b></span>
+        <span className="text-slate-600">On hold : <b className="tabular-nums text-amber-700">{money(sum('hold_left'))}</b></span>
+        <span className="text-slate-600">Pay now : <b className="tabular-nums text-[#B10E1C]">{money(sum('due_now'))}</b></span>
       </div>
       {byAgency.length > 1 && (
         <div className="flex flex-wrap gap-1.5">
@@ -101,8 +105,8 @@ export default function VendorBills() {
   );
 }
 
-type L = { description: string; qty: string; unit: string; qty2: string; unit2: string; rate: string; amount: string };
-const emptyLine = (u = '', u2 = 'NA - Not Applicable'): L => ({ description: '', qty: '', unit: u, qty2: '', unit2: u2, rate: '', amount: '' });
+type L = { description: string; qty: string; unit: string; qty2: string; unit2: string; rate: string; amount: string; hold: string };
+const emptyLine = (u = '', u2 = 'NA - Not Applicable'): L => ({ description: '', qty: '', unit: u, qty2: '', unit2: u2, rate: '', amount: '', hold: '' });
 const lineAmt = (l: L) => (l.qty !== '' && l.rate !== '' ? r2(Number(l.qty) * (l.qty2 === '' ? 1 : Number(l.qty2)) * Number(l.rate)) : Number(l.amount) || 0);
 const dec = (v: string) => v.replace(/[^0-9.]/g, '');
 
@@ -122,7 +126,8 @@ function BillEditor({ bill, bills, agencies, defaultAgency, onClose, onSaved }: 
   const [date, setDate] = useState(bill?.bill_date ?? todayIST());
   const [ref, setRef] = useState(bill?.ref_no ?? '');
   const [note, setNote] = useState(bill?.note ?? '');
-  const [lines, setLines] = useState<L[]>(bill ? bill.lines.map((l) => ({ description: l.description, qty: l.qty == null ? '' : String(l.qty), unit: l.unit ?? '', qty2: l.qty2 == null ? '' : String(l.qty2), unit2: l.unit2 ?? '', rate: l.rate == null ? '' : String(l.rate), amount: String(l.amount) })) : [emptyLine()]);
+  const [lines, setLines] = useState<L[]>(bill ? bill.lines.map((l) => ({ description: l.description, qty: l.qty == null ? '' : String(l.qty), unit: l.unit ?? '', qty2: l.qty2 == null ? '' : String(l.qty2), unit2: l.unit2 ?? '', rate: l.rate == null ? '' : String(l.rate), amount: String(l.amount), hold: l.hold_pct ? String(l.hold_pct) : '' })) : [emptyLine()]);
+  const [billHold, setBillHold] = useState(bill?.hold_pct ? String(bill.hold_pct) : '');
   const [kind, setKind] = useState<'parent' | 'child'>(bill?.bill_kind ?? 'parent');
   const [parentId, setParentId] = useState(bill?.parent_id ?? '');
   const parents = bills.filter((b) => b.agency_id === agencyId && b.bill_kind !== 'child' && b.id !== bill?.id);
@@ -131,14 +136,17 @@ function BillEditor({ bill, bills, agencies, defaultAgency, onClose, onSaved }: 
   const setL = (i: number, p: Partial<L>) => setLines((x) => { const n = x.map((l, j) => (j === i ? { ...l, ...p } : l)); if (i === n.length - 1 && (p.description || p.amount || p.rate)) n.push(emptyLine(n[i].unit, n[i].unit2)); return n; });
   const used = lines.filter((l) => l.description.trim() && lineAmt(l) > 0);
   const total = r2(used.reduce((s, l) => s + lineAmt(l), 0));
+  const lineHold = r2(used.reduce((s, l) => s + (lineAmt(l) * Math.min(100, Number(l.hold) || 0)) / 100, 0));
+  const billHoldAmt = r2(((total - lineHold) * Math.min(100, Number(billHold) || 0)) / 100);
+  const hold = r2(lineHold + billHoldAmt);
   const bad = lines.some((l) => (l.qty || l.rate || l.amount) && !l.description.trim());
   const submit = () => save.mutate({
     method: bill ? 'put' : 'post', url: bill ? `/api/vendor-bills/${bill.id}` : '/api/vendor-bills',
-    body: { agency_id: agencyId, site_id: bill?.site_id ?? (siteId || null), bill_date: date, ref_no: ref, note, bill_kind: kind, parent_id: kind === 'child' ? parentId || null : null, lines: used.map((l) => ({ description: l.description, qty: l.qty === '' ? null : Number(l.qty), unit: l.unit, qty2: l.qty2 === '' ? null : Number(l.qty2), unit2: l.unit2, rate: l.rate === '' ? null : Number(l.rate), amount: lineAmt(l) })) },
+    body: { agency_id: agencyId, site_id: bill?.site_id ?? (siteId || null), bill_date: date, ref_no: ref, note, bill_kind: kind, parent_id: kind === 'child' ? parentId || null : null, hold_pct: Math.min(100, Number(billHold) || 0), lines: used.map((l) => ({ description: l.description, qty: l.qty === '' ? null : Number(l.qty), unit: l.unit, qty2: l.qty2 === '' ? null : Number(l.qty2), unit2: l.unit2, rate: l.rate === '' ? null : Number(l.rate), hold_pct: Math.min(100, Number(l.hold) || 0), amount: lineAmt(l) })) },
   });
   return (
     <Modal open onClose={onClose} size="full" title={bill ? `Edit bill #${bill.bill_no}` : 'New bill'} footer={<>
-      <span className="mr-auto text-lg font-bold tabular-nums text-brand-800">Total {money(total)}</span>
+      <span className="mr-auto text-lg font-bold tabular-nums text-brand-800">Total {money(total)}{hold > 0 && <span className="ml-2 text-sm font-semibold text-amber-700">· hold {money(hold)} · pay {money(r2(total - hold))}</span>}</span>
       <button className="btn-secondary" onClick={onClose}>Cancel</button>
       <button className="btn-primary" disabled={!agencyId || !used.length || total <= 0 || bad || (kind === 'child' && !parentId) || save.isPending} onClick={submit}>{save.isPending && <Spinner />} Save bill</button>
     </>}>
@@ -163,7 +171,7 @@ function BillEditor({ bill, bills, agencies, defaultAgency, onClose, onSaved }: 
       <div className="mt-3 overflow-hidden rounded-lg border border-line">
         <table className="w-full table-fixed text-sm">
           <thead className="bg-brand-700 text-left text-xs font-semibold text-white">
-            <tr><th className="w-7 px-1 py-2 text-right">#</th><th className="px-2 py-2">Item / work *</th><th className="w-16 px-1 py-2 text-right sm:w-20">Qty 1</th><th className="w-24 px-1 py-2 sm:w-32">Unit 1</th><th className="w-16 px-1 py-2 text-right sm:w-20">Qty 2</th><th className="w-24 px-1 py-2 sm:w-32">Unit 2</th><th className="w-20 px-1 py-2 text-right sm:w-24">Rate ₹</th><th className="w-24 px-1 py-2 text-right sm:w-28">Amount ₹</th><th className="w-8" /></tr>
+            <tr><th className="w-7 px-1 py-2 text-right">#</th><th className="px-2 py-2">Item / work *</th><th className="w-16 px-1 py-2 text-right sm:w-20">Qty 1</th><th className="w-24 px-1 py-2 sm:w-32">Unit 1</th><th className="w-16 px-1 py-2 text-right sm:w-20">Qty 2</th><th className="w-24 px-1 py-2 sm:w-32">Unit 2</th><th className="w-20 px-1 py-2 text-right sm:w-24">Rate ₹</th><th className="w-24 px-1 py-2 text-right sm:w-28">Amount ₹</th><th className="w-14 px-1 py-2 text-right" title="Hold % on this line">Hold %</th><th className="w-8" /></tr>
           </thead>
           <tbody>
             {lines.map((l, i) => {
@@ -178,40 +186,54 @@ function BillEditor({ bill, bills, agencies, defaultAgency, onClose, onSaved }: 
                   <td className="px-1 py-1"><UnitPick value={l.unit2} onChange={(v) => setL(i, { unit2: v })} /></td>
                   <td className="px-1 py-1"><input className="input !px-1.5 !py-1.5 text-right tabular-nums" inputMode="decimal" value={l.rate} onChange={(e) => setL(i, { rate: e.target.value.replace(/[^0-9.]/g, '') })} /></td>
                   <td className="px-1 py-1">{auto ? <div className="px-2 py-1.5 text-right font-semibold tabular-nums">{money(lineAmt(l))}</div> : <input className="input !py-1.5 text-right tabular-nums" inputMode="decimal" placeholder="0" value={l.amount} onChange={(e) => setL(i, { amount: e.target.value.replace(/[^0-9.]/g, '') })} />}</td>
+                  <td className="px-1 py-1"><input className={cx('input !px-1.5 !py-1.5 text-right tabular-nums', Number(l.hold) > 0 && '!bg-amber-50 font-semibold text-amber-800')} inputMode="decimal" placeholder="0" value={l.hold} onChange={(e) => setLines((x) => x.map((y, j) => (j === i ? { ...y, hold: dec(e.target.value) } : y)))} /></td>
                   <td className="py-1 pr-1">{lines.length > 1 && <button className="btn-ghost btn-sm !px-1.5 text-slate-400 hover:text-red-600" onClick={() => setLines((x) => x.filter((_, j) => j !== i))} aria-label="Remove line"><Trash2 className="h-4 w-4" /></button>}</td>
                 </tr>
               );
             })}
           </tbody>
-          <tfoot><tr className="border-t-2 border-brand-300 bg-brand-100 font-bold"><td colSpan={7} className="px-2 py-2 text-right">Total</td><td className="px-2 py-2 text-right tabular-nums">{money(total)}</td><td /></tr></tfoot>
+          <tfoot className="text-sm">
+            <tr className="border-t-2 border-brand-300 bg-brand-100 font-bold"><td colSpan={7} className="px-2 py-2 text-right">Total</td><td className="px-2 py-2 text-right tabular-nums">{money(total)}</td><td colSpan={2} /></tr>
+            {lineHold > 0 && <tr className="bg-amber-50 text-amber-900"><td colSpan={7} className="px-2 py-1.5 text-right">Hold on lines</td><td className="px-2 py-1.5 text-right font-semibold tabular-nums">− {money(lineHold)}</td><td colSpan={2} /></tr>}
+            <tr className="bg-amber-50 text-amber-900">
+              <td colSpan={7} className="px-2 py-1.5 text-right">Bill hold % <span className="text-xs">(on {money(r2(total - lineHold))} left after line holds)</span></td>
+              <td className="px-2 py-1 text-right font-semibold tabular-nums">{billHoldAmt > 0 ? `− ${money(billHoldAmt)}` : ''}</td>
+              <td className="px-1 py-1"><input className="input !px-1.5 !py-1 text-right tabular-nums" inputMode="decimal" placeholder="0" value={billHold} onChange={(e) => setBillHold(dec(e.target.value))} /></td><td />
+            </tr>
+            {hold > 0 && <tr className="bg-emerald-50 font-bold text-emerald-900"><td colSpan={7} className="px-2 py-2 text-right">Payable now (hold {money(hold)} paid after work completion)</td><td className="px-2 py-2 text-right tabular-nums">{money(r2(total - hold))}</td><td colSpan={2} /></tr>}
+          </tfoot>
         </table>
       </div>
       <p className="mt-1 text-xs text-slate-500">Qty 1 × Qty 2 × Rate makes the amount (Qty 2 blank = 1). Or leave Qty / Rate blank and type the amount. A new line comes as you type, with the same units.</p>
       <Field label="Note (optional)" className="mt-3"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-      {bill && bill.paid > 0 && <p className="mt-2 rounded bg-amber-50 px-3 py-2 text-xs text-amber-900">Already paid {money(bill.paid)} on this bill — the total cannot be less than that.</p>}
+      {bill && bill.paid > 0 && <p className="mt-2 rounded bg-amber-50 px-3 py-2 text-xs text-amber-900">Already paid {money(bill.paid)} on this bill — the payable amount cannot be less than that.</p>}
     </Modal>
   );
 }
 
 function BillView({ bill: b, kids, onOpen, onClose, onEdit, onPay, onSend }: { bill: Bill; kids: Bill[]; onOpen: (id: string) => void; onClose: () => void; onEdit: () => void; onPay: () => void; onSend: () => void }) {
   const save = useSave({ invalidate: ['vendor-bills'] });
+  const [rel, setRel] = useState(false);
+  const kidsHold = r2(kids.reduce((s, k) => s + k.hold_left, 0));
   return (
     <Modal open onClose={onClose} size="lg" title={<span>Bill #{b.bill_no} <span className="text-sm font-normal text-white/80">· {b.agency_name}</span></span>} footer={<>
       {!b.payments.length && <button className="btn-secondary mr-auto text-red-700" onClick={() => confirm(`Delete bill #${b.bill_no}?`) && save.mutate({ method: 'del', url: `/api/vendor-bills/${b.id}` }, { onSuccess: onClose })}><Trash2 className="h-4 w-4" /> Delete</button>}
       <button className="btn-secondary" onClick={onEdit}><Pencil className="h-4 w-4" /> Edit</button>
       <button className="btn-secondary" onClick={onSend}><Send className="h-4 w-4 text-emerald-700" /> WhatsApp / PDF</button>
-      {b.balance > 0.009 && <button className="btn-primary !bg-emerald-600 hover:!bg-emerald-700" onClick={onPay}><IndianRupee className="h-4 w-4" /> Pay</button>}
+      {(b.hold_left > 0.009 || kidsHold > 0.009) && <button className="btn-primary !bg-amber-500 !text-amber-950 hover:!bg-amber-400" onClick={() => setRel(true)}><Unlock className="h-4 w-4" /> Release hold</button>}
+      {b.due_now > 0.009 && <button className="btn-primary !bg-emerald-600 hover:!bg-emerald-700" onClick={onPay}><IndianRupee className="h-4 w-4" /> Pay</button>}
     </>}>
-      <div className="mb-3 grid grid-cols-3 gap-2 text-center">
+      <div className={cx('mb-3 grid gap-2 text-center', b.hold > 0 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')}>
         <div className="rounded-lg bg-brand-50 p-2"><div className="text-xs text-slate-500">Total</div><div className="text-lg font-bold tabular-nums text-brand-800">{money(b.total)}</div></div>
+        {b.hold > 0 && <div className="rounded-lg bg-amber-50 p-2"><div className="text-xs text-slate-500">On hold{b.released > 0 ? ` (of ${money(b.hold)})` : ''}</div><div className="text-lg font-bold tabular-nums text-amber-700">{money(b.hold_left)}</div></div>}
         <div className="rounded-lg bg-emerald-50 p-2"><div className="text-xs text-slate-500">Paid</div><div className="text-lg font-bold tabular-nums text-emerald-700">{money(b.paid)}</div></div>
-        <div className={cx('rounded-lg p-2', b.balance > 0.009 ? 'bg-red-50' : 'bg-emerald-50')}><div className="text-xs text-slate-500">Balance</div><div className={cx('text-lg font-bold tabular-nums', b.balance > 0.009 ? 'text-red-700' : 'text-emerald-700')}>{money(b.balance)}</div></div>
+        <div className={cx('rounded-lg p-2', b.due_now > 0.009 ? 'bg-red-50' : 'bg-emerald-50')}><div className="text-xs text-slate-500">Pay now</div><div className={cx('text-lg font-bold tabular-nums', b.due_now > 0.009 ? 'text-red-700' : 'text-emerald-700')}>{money(b.due_now)}</div></div>
       </div>
       {b.bill_kind === 'child' && b.parent_id && <button className="mb-2 rounded-full bg-violet-100 px-3 py-1 text-xs font-bold text-violet-800 hover:bg-violet-200" onClick={() => onOpen(b.parent_id!)}>Child bill of #{b.parent_no} — open parent</button>}
       <div className="mb-2 text-xs text-slate-500">{fmtDate(b.bill_date)}{b.ref_no ? ` · Ref ${b.ref_no}` : ''}{b.note ? ` · ${b.note}` : ''}</div>
       <table className="w-full text-sm">
         <thead className="bg-slate-100 text-left text-xs text-slate-600"><tr><th className="px-2 py-1.5">Item</th><th className="px-2 py-1.5 text-right">Qty</th><th className="px-2 py-1.5 text-right">Rate</th><th className="px-2 py-1.5 text-right">Amount</th></tr></thead>
-        <tbody>{b.lines.map((l, i) => <tr key={i} className="border-t border-slate-100"><td className="px-2 py-1.5">{l.description}</td><td className="px-2 py-1.5 text-right tabular-nums">{qtyText(l)}</td><td className="px-2 py-1.5 text-right tabular-nums">{l.rate != null ? money(l.rate) : ''}</td><td className="px-2 py-1.5 text-right font-semibold tabular-nums">{money(l.amount)}</td></tr>)}</tbody>
+        <tbody>{b.lines.map((l, i) => <tr key={i} className="border-t border-slate-100"><td className="px-2 py-1.5">{l.description}{l.hold_pct > 0 && <span className="ml-1.5 rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800">hold {l.hold_pct}%</span>}</td><td className="px-2 py-1.5 text-right tabular-nums">{qtyText(l)}</td><td className="px-2 py-1.5 text-right tabular-nums">{l.rate != null ? money(l.rate) : ''}</td><td className="px-2 py-1.5 text-right font-semibold tabular-nums">{money(l.amount)}</td></tr>)}</tbody>
       </table>
       {kids.length > 0 && (
         <div className="mt-4">
@@ -228,6 +250,22 @@ function BillView({ bill: b, kids, onOpen, onClose, onEdit, onPay, onSend }: { b
           </div>
         </div>
       )}
+      {b.hold > 0 && <div className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Hold {money(b.hold)}{b.hold_pct > 0 ? ` (incl. bill hold ${b.hold_pct}% on what is left after line holds)` : ''} — paid after work completion with “Release hold”.</div>}
+      {b.releases.length > 0 && (
+        <div className="mt-3">
+          <div className="mb-1 text-sm font-semibold">Hold released</div>
+          <div className="divide-y divide-line rounded-lg border border-amber-200">
+            {b.releases.map((r) => (
+              <div key={r.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+                <span className="w-24 font-semibold">{fmtDate(r.release_date)}</span>
+                <span className="flex-1 text-xs text-slate-500">{[r.pct ? `${r.pct}% of hold` : '', r.note].filter(Boolean).join(' · ')}</span>
+                <span className="font-bold tabular-nums text-amber-700">{money(r.amount)}</span>
+                <button className="btn-ghost btn-sm" onClick={() => confirm(`Delete this release of ${money(r.amount)}?`) && save.mutate({ method: 'del', url: `/api/vendor-bill-releases/${r.id}` })} aria-label="Delete release"><Trash2 className="h-4 w-4 text-red-600" /></button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="mt-4 mb-1 text-sm font-semibold">Payment history</div>
       {!b.payments.length ? <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-500">No payment yet.</div> : (
         <div className="divide-y divide-line rounded-lg border border-line">
@@ -241,14 +279,52 @@ function BillView({ bill: b, kids, onOpen, onClose, onEdit, onPay, onSend }: { b
           ))}
         </div>
       )}
+      {rel && <ReleaseDialog bill={b} kids={kids} onClose={() => setRel(false)} />}
+    </Modal>
+  );
+}
+
+function ReleaseDialog({ bill: b, kids, onClose }: { bill: Bill; kids: Bill[]; onClose: () => void }) {
+  const [by, setBy] = useState<'pct' | 'amount'>('pct');
+  const [value, setValue] = useState('100');
+  const [date, setDate] = useState(todayIST());
+  const [note, setNote] = useState('');
+  const [withKids, setWithKids] = useState(kids.some((k) => k.hold_left > 0.009));
+  const save = useSave<{ message: string }>({ invalidate: ['vendor-bills'], onSuccess: (r) => { alert(r.message); onClose(); } });
+  const v = Number(value) || 0;
+  const targets = [b, ...(withKids && by === 'pct' ? kids : [])].filter((x) => x.hold_left > 0.009);
+  const amt = r2(targets.reduce((s, x) => s + (by === 'pct' ? Math.min(x.hold_left, (x.hold * Math.min(100, v)) / 100) : Math.min(v, x.hold_left)), 0));
+  const bad = v <= 0 || (by === 'pct' ? v > 100 : v > b.hold_left + 0.001);
+  return (
+    <Modal open onClose={onClose} size="sm" title={`Release hold · #${b.bill_no}`} footer={<>
+      <button className="btn-secondary" onClick={onClose}>Cancel</button>
+      <button className="btn-primary !bg-amber-500 !text-amber-950 hover:!bg-amber-400" disabled={bad || amt <= 0 || save.isPending} onClick={() => save.mutate({ method: 'post', url: `/api/vendor-bills/${b.id}/release`, body: { release_date: date, by, value: v, note, with_children: withKids && by === 'pct' } })}>{save.isPending && <Spinner />} Release {money(amt)}</button>
+    </>}>
+      <div className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">On hold: <b>{money(b.hold_left)}</b>{b.released > 0 && <> of {money(b.hold)} (released {money(b.released)})</>}</div>
+      <div className="mb-2 inline-flex overflow-hidden rounded-lg text-xs font-semibold ring-1 ring-slate-300">
+        <button className={cx('px-3 py-1.5', by === 'pct' ? 'bg-brand-600 text-white' : 'bg-white text-slate-600')} onClick={() => { setBy('pct'); setValue('100'); }}>% of hold</button>
+        <button className={cx('px-3 py-1.5', by === 'amount' ? 'bg-brand-600 text-white' : 'bg-white text-slate-600')} onClick={() => { setBy('amount'); setValue(String(b.hold_left)); }}>₹ amount</button>
+      </div>
+      <Field label={by === 'pct' ? 'Release % (100 = all of the hold)' : 'Release ₹'}>
+        <input autoFocus className={cx('input text-lg font-bold tabular-nums', bad && '!border-red-500')} inputMode="decimal" value={value} onChange={(e) => setValue(dec(e.target.value))} />
+      </Field>
+      {by === 'pct' && <div className="mt-1 flex gap-1.5">{[25, 50, 100].map((x) => <button key={x} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold hover:bg-slate-200" onClick={() => setValue(String(x))}>{x}%</button>)}</div>}
+      {kids.some((k) => k.hold_left > 0.009) && (
+        <label className={cx('mt-3 flex items-center gap-2 text-sm', by !== 'pct' && 'opacity-50')}><input type="checkbox" disabled={by !== 'pct'} checked={withKids && by === 'pct'} onChange={(e) => setWithKids(e.target.checked)} /> Also release the same % on its {kids.filter((k) => k.hold_left > 0.009).length} child bill(s)</label>
+      )}
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <Field label="Date"><DateInput value={date} onChange={setDate} /></Field>
+        <Field label="Note"><input className="input" placeholder="e.g. work complete" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      </div>
+      <p className="mt-2 text-xs text-slate-500">Released money becomes “Pay now” — then press Pay.</p>
     </Modal>
   );
 }
 
 function PayDialog({ bills, agencies, agencyId: a0, billId, onClose, onDone }: { bills: Bill[]; agencies: { id: string; name: string }[]; agencyId: string; billId?: string; onClose: () => void; onDone: (agencyId: string, billIds: string[]) => void }) {
   const [agencyId, setAgencyId] = useState(a0);
-  const open = bills.filter((b) => b.agency_id === agencyId && b.balance > 0.009).sort((a, b) => a.bill_date.localeCompare(b.bill_date) || a.bill_no - b.bill_no);
-  const [amt, setAmt] = useState<Record<string, string>>(() => { const b = bills.find((x) => x.id === billId); return b ? { [b.id]: String(b.balance) } : {}; });
+  const open = bills.filter((b) => b.agency_id === agencyId && b.due_now > 0.009).sort((a, b) => a.bill_date.localeCompare(b.bill_date) || a.bill_no - b.bill_no);
+  const [amt, setAmt] = useState<Record<string, string>>(() => { const b = bills.find((x) => x.id === billId); return b ? { [b.id]: String(b.due_now) } : {}; });
   const [total, setTotal] = useState('');
   const [f, setF] = useState({ pay_date: todayIST(), mode: 'cash', reference: '', note: '' });
   const save = useSave<{ message: string }>({ invalidate: ['vendor-bills'], success: 'Payment saved' });
@@ -257,12 +333,12 @@ function PayDialog({ bills, agencies, agencyId: a0, billId, onClose, onDone }: {
     setTotal(v);
     let left = Number(v) || 0;
     const n: Record<string, string> = {};
-    for (const b of open) { if (left <= 0) break; const x = r2(Math.min(left, b.balance)); n[b.id] = String(x); left = r2(left - x); }
+    for (const b of open) { if (left <= 0) break; const x = r2(Math.min(left, b.due_now)); n[b.id] = String(x); left = r2(left - x); }
     setAmt(n);
   };
   const alloc = open.map((b) => ({ bill_id: b.id, amount: Number(amt[b.id]) || 0 })).filter((x) => x.amount > 0);
   const sum = r2(alloc.reduce((s, x) => s + x.amount, 0));
-  const over = open.some((b) => (Number(amt[b.id]) || 0) > b.balance + 0.001);
+  const over = open.some((b) => (Number(amt[b.id]) || 0) > b.due_now + 0.001);
   const submit = () => save.mutate({ method: 'post', url: '/api/vendor-bills/pay', body: { agency_id: agencyId, ...f, alloc } }, { onSuccess: () => onDone(agencyId, alloc.map((x) => x.bill_id)) });
   return (
     <Modal open onClose={onClose} size="lg" title="Pay bills" footer={<>
@@ -274,7 +350,7 @@ function PayDialog({ bills, agencies, agencyId: a0, billId, onClose, onDone }: {
         <Field label="Agency / vendor" className="sm:col-span-2">
           <select className="input" value={agencyId} onChange={(e) => { setAgencyId(e.target.value); setAmt({}); setTotal(''); }}>
             <option value="">Select…</option>
-            {agencies.filter((a) => bills.some((b) => b.agency_id === a.id && b.balance > 0.009)).map((a) => <option key={a.id} value={a.id}>{a.name} · {money(r2(bills.filter((b) => b.agency_id === a.id).reduce((s, b) => s + b.balance, 0)))} due</option>)}
+            {agencies.filter((a) => bills.some((b) => b.agency_id === a.id && b.due_now > 0.009)).map((a) => <option key={a.id} value={a.id}>{a.name} · {money(r2(bills.filter((b) => b.agency_id === a.id).reduce((s, b) => s + b.due_now, 0)))} due</option>)}
           </select>
         </Field>
         <Field label="Amount paid now ₹" hint="Fills the oldest bills first — or type per bill below"><input className="input text-lg font-bold tabular-nums" inputMode="decimal" placeholder="e.g. 10000" value={total} onChange={(e) => spread(e.target.value.replace(/[^0-9.]/g, ''))} /></Field>
@@ -282,10 +358,10 @@ function PayDialog({ bills, agencies, agencyId: a0, billId, onClose, onDone }: {
         <Field label="Mode"><select className="input" value={f.mode} onChange={(e) => setF((p) => ({ ...p, mode: e.target.value }))}>{Object.entries(MODES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
         <Field label="Reference (UPI / cheque no.)"><input className="input" value={f.reference} onChange={(e) => setF((p) => ({ ...p, reference: e.target.value }))} /></Field>
       </div>
-      {!agencyId ? null : !open.length ? <div className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">No unpaid bill for this agency.</div> : (
+      {!agencyId ? null : !open.length ? <div className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Nothing to pay now for this agency (any held money must be released first).</div> : (
         <div className="mt-3 overflow-hidden rounded-lg border border-line">
           <table className="w-full text-sm">
-            <thead className="bg-brand-700 text-left text-xs text-white"><tr><th className="px-2 py-1.5">Bill</th><th className="px-2 py-1.5">Date</th><th className="px-2 py-1.5 text-right">Total</th><th className="px-2 py-1.5 text-right">Balance</th><th className="w-32 px-2 py-1.5 text-right">Pay ₹</th></tr></thead>
+            <thead className="bg-brand-700 text-left text-xs text-white"><tr><th className="px-2 py-1.5">Bill</th><th className="px-2 py-1.5">Date</th><th className="px-2 py-1.5 text-right">Total</th><th className="px-2 py-1.5 text-right">Can pay now</th><th className="w-32 px-2 py-1.5 text-right">Pay ₹</th></tr></thead>
             <tbody>
               {open.map((b) => {
                 const v = Number(amt[b.id]) || 0;
@@ -294,8 +370,8 @@ function PayDialog({ bills, agencies, agencyId: a0, billId, onClose, onDone }: {
                     <td className="px-2 py-1.5 font-bold text-brand-700">#{b.bill_no}<span className="block truncate text-[11px] font-normal text-slate-500">{b.lines.map((l) => l.description).join(', ')}</span></td>
                     <td className="px-2 py-1.5">{fmtDate(b.bill_date)}</td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{money(b.total)}</td>
-                    <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-[#B10E1C]">{money(b.balance)}</td>
-                    <td className="px-1 py-1"><input className={cx('input !py-1 text-right tabular-nums', v > b.balance + 0.001 && '!border-red-500')} inputMode="decimal" placeholder="0" value={amt[b.id] ?? ''} onChange={(e) => { setTotal(''); setAmt((p) => ({ ...p, [b.id]: e.target.value.replace(/[^0-9.]/g, '') })); }} onDoubleClick={() => setAmt((p) => ({ ...p, [b.id]: String(b.balance) }))} /></td>
+                    <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-[#B10E1C]">{money(b.due_now)}{b.hold_left > 0.009 && <span className="block text-[10px] font-normal text-amber-700">+{money(b.hold_left)} on hold</span>}</td>
+                    <td className="px-1 py-1"><input className={cx('input !py-1 text-right tabular-nums', v > b.due_now + 0.001 && '!border-red-500')} inputMode="decimal" placeholder="0" value={amt[b.id] ?? ''} onChange={(e) => { setTotal(''); setAmt((p) => ({ ...p, [b.id]: e.target.value.replace(/[^0-9.]/g, '') })); }} onDoubleClick={() => setAmt((p) => ({ ...p, [b.id]: String(b.due_now) }))} /></td>
                   </tr>
                 );
               })}
@@ -303,7 +379,7 @@ function PayDialog({ bills, agencies, agencyId: a0, billId, onClose, onDone }: {
           </table>
         </div>
       )}
-      {over && <p className="mt-2 text-xs text-red-700">A bill gets more than its balance.</p>}
+      {over && <p className="mt-2 text-xs text-red-700">A bill gets more than it can be paid now (held money is paid only after Release hold).</p>}
       <Field label="Note (optional)" className="mt-3"><input className="input" value={f.note} onChange={(e) => setF((p) => ({ ...p, note: e.target.value }))} /></Field>
     </Modal>
   );
