@@ -9,6 +9,7 @@ import { downloadCsv } from '@/lib/files';
 import { DateInput } from '@/components/DateInput';
 import { RangePicker, useRange } from '@/components/RangePicker';
 import { Empty, Loading, Modal, SearchBox, Spinner, Tabs, cx, Badge } from '@/components/ui';
+import { MultiSearch, searchTerms, termMatches } from '@/components/MultiSearch';
 import { Avatar, Timesheet } from '@/components/Timesheet';
 import { AttendanceGrid } from './AttendanceGrid';
 
@@ -168,9 +169,9 @@ function Register({ initialView = 'summary' }: { initialView?: 'summary' | 'grid
     document.body.style.overflow = 'hidden';
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
   }, [full]);
-  const terms = q.toLowerCase().split(',').map((t) => t.trim()).filter(Boolean);
+  const terms = searchTerms(q);
   const rows = (data ?? []).filter((x) => (everyone || x.days.length)
-    && (!terms.length || terms.some((t) => [x.worker.name, x.worker.code, (x.worker as any).device_pin].some((v) => String(v ?? '').toLowerCase() === t || (t.length > 1 && String(v ?? '').toLowerCase().includes(t)))))
+    && (!terms.length || terms.some((t) => termMatches(t, { name: x.worker.name, ids: [x.worker.code, (x.worker as any).device_pin] })))
     && (show === 'all' || x.days.some((d: any) => (show === 'missing' ? d.missingOut : d.overridden))));
   const days = useMemo(() => dateRange(r.range.from, r.range.to), [r.range]);
   const long = days.length > 62;
@@ -214,7 +215,7 @@ function Register({ initialView = 'summary' }: { initialView?: 'summary' | 'grid
           {monthList.map((m) => <option key={m.from} value={m.from}>{m.label}</option>)}
         </select>
         <AgencySelect value={agency} onChange={setAgency} />
-        <SearchBox value={q} onChange={setQ} placeholder="Name / ID (comma for many)" className="min-w-[160px] flex-1" />
+        <MultiSearch value={q} onChange={setQ} className="min-w-[200px] flex-1" />
         <label className="flex items-center gap-1.5 self-stretch whitespace-nowrap rounded border border-slate-300 bg-white px-2.5 text-xs text-slate-700" title="Also show workers who have no attendance in this period, so you can fill their days"><input type="checkbox" checked={everyone} onChange={(e) => setEveryone(e.target.checked)} /> Workers with no attendance</label>
         <select className="input !w-auto" value={show} onChange={(e) => setShow(e.target.value as any)} title="Which workers"><option value="all">All workers</option><option value="missing">With OUT missing</option><option value="fixed">With corrections</option></select>
         <select className="input !w-auto" value={view} onChange={(e) => setView(e.target.value as 'summary' | 'grid')}><option value="summary">Summary</option><option value="grid">{long ? 'Month grid' : 'Timesheet (IN / OUT)'}</option></select>

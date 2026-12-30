@@ -11,6 +11,7 @@ import { AgencyPanel } from './AgencyAccount';
 import { ExcelDialog, SalaryDialog, SlipsDialog } from './Slips';
 import { DataTable, type Column } from '@/components/DataTable';
 import { GroupDialog } from '@/components/GroupDialog';
+import { MultiSearch, searchTerms, termMatches } from '@/components/MultiSearch';
 import { DateInput } from '@/components/DateInput';
 import { Empty, Field, Loading, Modal, Spinner, cx } from '@/components/ui';
 
@@ -28,6 +29,7 @@ export default function Depart() {
   const [onlyDue, setOnlyDue] = useState(true);
   const [grp, setGrp] = useState('');
   const [grpDlg, setGrpDlg] = useState(false);
+  const [find, setFind] = useState('');
   const q = useQuery({ queryKey: ['depart', month, siteId, agencyId], queryFn: () => api.get<{ day_hours: number; agencies: any[]; months: { from: string; to: string; label: string }[]; from: string; to: string; rows: Row[] }>(`/api/depart${qs({ month, site_id: siteId, agency_id: agencyId })}`) });
   const all = useQuery({ queryKey: ['depart-agencies'], queryFn: () => api.get<any[]>('/api/depart/agencies') });
   const [sel, setSel] = useState<string[]>([]);
@@ -49,7 +51,13 @@ export default function Depart() {
   const byAgency = (w: Row) => toAgency.has(w.agency_id);
   const ruled = (q.data?.rows ?? []).some((w) => w.ruled);
   const groups = [...new Set((q.data?.rows ?? []).map((w) => w.group_name).filter(Boolean) as string[])].sort();
-  const rows = (q.data?.rows ?? []).filter((w) => !grp || (grp === '__none' ? !w.group_name : w.group_name === grp)).filter((w) => agencyMode || !onlyDue || (byAgency(w) ? w.earned > 0 : w.balance > 0) || (!!w.salary_basis && w.salary == null) || sel.includes(w.id));
+  const terms = searchTerms(find);
+  const hit = (w: Row, t: string) => termMatches(t, { name: w.name, ids: [w.device_pin, w.code] });
+  // Searching shows the named workers even with no balance.
+  const rows = (q.data?.rows ?? []).filter((w) => !grp || (grp === '__none' ? !w.group_name : w.group_name === grp))
+    .filter((w) => !terms.length || terms.some((t) => hit(w, t)))
+    .filter((w) => terms.length > 0 || agencyMode || !onlyDue || (byAgency(w) ? w.earned > 0 : w.balance > 0) || (!!w.salary_basis && w.salary == null) || sel.includes(w.id));
+  const missing = terms.filter((t) => !(q.data?.rows ?? []).some((w) => hit(w, t)));
   const pay = (w: Row) => Number(amt[w.id]) || 0;
   const select = (ids: string[]) => {
     // A newly ticked worker gets his whole balance as the amount; change it in the grid or in the popup.
@@ -110,6 +118,7 @@ export default function Depart() {
         </select>
         {agency && <button className={cx('btn-sm', agency.att_rules?.enabled ? 'btn-primary' : 'btn-secondary')} title="Attendance rules of this agency" onClick={() => setRules(true)}><Settings2 className="h-4 w-4" /> Rules{agency.att_rules?.enabled ? ' · ON' : ''}</button>}
         {<select className="input !w-auto" value={grp} onChange={(e) => setGrp(e.target.value)}><option value="">All groups</option>{groups.map((g) => <option key={g} value={g}>{g}</option>)}<option value="__none">No group</option></select>}
+        <MultiSearch value={find} onChange={setFind} className="min-w-[220px] flex-1 sm:max-w-md" />
         <label className="flex items-center gap-1.5 text-xs text-slate-600"><input type="checkbox" checked={onlyDue} onChange={(e) => setOnlyDue(e.target.checked)} /> Only with balance</label>
         {label && <span className="text-xs text-slate-500">{label}</span>}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
@@ -129,6 +138,19 @@ export default function Depart() {
         <>
           {agencyMode && <AgencyPanel agency={agency} siteId={siteId} />}
           <p className={cx('text-xs text-slate-500', agencyMode && 'hidden')}>Opens on everything still to pay. Tick workers (or type an amount) → <b>Pay</b>: the popup splits it month by month, oldest month first, and every month's amount can be changed. Search box under each column.</p>
+      {terms.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-sm shadow-fluent">
+          <span className="font-semibold">{terms.length - missing.length} of {terms.length} found</span>
+          {terms.map((t, i) => {
+            const n = (q.data?.rows ?? []).filter((w) => hit(w, t)).length;
+            return <span key={i} className={cx('rounded-full px-2 py-0.5 text-xs font-semibold', n ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800')}>{t}{n ? (n > 1 ? ` · ${n}` : ' ✓') : ' ✗'}</span>;
+          })}
+          <span className="ml-auto flex gap-1.5">
+            <button className="btn-primary btn-sm" disabled={!rows.length} onClick={() => select([...new Set([...sel, ...rows.map((w) => w.id)])])}>Tick found ({rows.length})</button>
+            <button className="btn-secondary btn-sm" onClick={() => setFind('')}>Clear</button>
+          </span>
+        </div>
+      )}
           <DataTable grid dense search storageKey="depart-pay" rows={rows} columns={shownCols} selected={sel} onSelect={select} initialSort={{ key: 'pin', dir: 'asc' }} onRefresh={() => q.refetch()} found={(n) => `(${n}) workers found`}
             actions={<button className="btn-primary btn-sm" disabled={!chosen.length} onClick={() => setOpen(true)}><IndianRupee className="h-4 w-4" /> Pay {chosen.length ? `${chosen.length} · ${money(total)}` : ''}</button>} empty={<Empty title={onlyDue ? 'Nothing left to pay' : 'No attendance'} />} />
         </>
