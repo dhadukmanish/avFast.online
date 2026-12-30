@@ -15,50 +15,113 @@ type P = { worker_id: string; pay_date: string; period_from: string | null; mode
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthOf = (d: string | null) => (d ? `${MON[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : '');
 
-/** Many workers' slips (history + month attendance) in one PDF: one page per worker, to print or send. */
+type Pg = { url: string; w: number; h: number };
+const loadImg = (url: string) => new Promise<HTMLImageElement>((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = url; });
+
+/** Put slips 4 to an A4 page (2 × 2), with dashed cut lines. */
+async function fourUp(slips: Pg[]): Promise<Pg[]> {
+  const W = 1654, H = 2339, M = 36, G = 28; // A4 at 200 dpi
+  const cw = (W - M * 2 - G) / 2, ch = (H - M * 2 - G) / 2;
+  const out: Pg[] = [];
+  for (let i = 0; i < slips.length; i += 4) {
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, W, H);
+    g.setLineDash([14, 10]); g.strokeStyle = '#9CA3AF'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(W / 2, M / 2); g.lineTo(W / 2, H - M / 2); g.moveTo(M / 2, H / 2); g.lineTo(W - M / 2, H / 2); g.stroke();
+    const group = slips.slice(i, i + 4);
+    for (let k = 0; k < group.length; k++) {
+      const img = await loadImg(group[k].url);
+      const sc = Math.min(cw / img.width, ch / img.height);
+      const w = img.width * sc, h = img.height * sc;
+      const x = M + (k % 2) * (cw + G) + (cw - w) / 2, y = M + Math.floor(k / 2) * (ch + G);
+      g.drawImage(img, x, y, w, h);
+    }
+    out.push({ url: c.toDataURL('image/jpeg', 0.88), w: W, h: H });
+  }
+  return out;
+}
+
+/** Many workers' slips (history + month attendance) in one PDF: one or more months, 1 or 4 slips per A4 page, to print or download. */
 export function SlipsDialog({ rows, dh, onClose }: { rows: Row[]; dh: number; onClose: () => void }) {
   const site = useAuth((s) => s.session?.main_site?.name) ?? '';
   const ms = [...new Map(rows.flatMap((w) => w.months.map((m) => [m.from, m] as const))).values()].sort((a, b) => b.from.localeCompare(a.from));
-  const [mFrom, setMFrom] = useState(ms[0]?.from ?? '');
+  const [pick, setPick] = useState<string[]>(ms[0] ? [ms[0].from] : []);
+  const [four, setFour] = useState(true);
   const [busy, setBusy] = useState(false);
   const pays = useQuery({ queryKey: ['payments', 'workers', rows.map((w) => w.id).join(',')], queryFn: () => api.post<P[]>('/api/depart/workers/payments', { ids: rows.map((w) => w.id) }) });
-  const withMonth = rows.filter((w) => w.months.some((m) => m.from === mFrom));
-  const build = () => {
+  const chosen = [...pick].sort();
+  const count = (from: string) => rows.filter((w) => w.months.some((m) => m.from === from)).length;
+  const total = chosen.reduce((s, f) => s + count(f), 0);
+  const pages = four ? Math.ceil(total / 4) : total;
+  const byPin = (a: Row, b: Row) => (Number(a.device_pin) || 1e9) - (Number(b.device_pin) || 1e9) || a.name.localeCompare(b.name);
+  const build = async () => {
     const today = todayIST();
-    const pages = withMonth.map((w) => {
-      const m = w.months.find((x) => x.from === mFrom)!;
-      return drawSlipPage({
-        site, name: w.name, pin: w.device_pin, agency: w.agency_name, rate: w.salary != null ? `₹${w.salary}/મહિનો` : `₹${w.rate}/${w.basis === 'hour' ? 'કલાક' : 'દિવસ'}`,
-        monthLabel: guMonth(m.from), present: m.present, payDays: m.days, hours: m.hours, earned: m.earned, paid: m.paid, balance: m.balance, totalBalance: w.balance,
-        days: buildDays(w, m, dh, today).map((d) => ({ date: d.date, hours: d.hours, kind: d.kind })),
-        pays: (pays.data ?? []).filter((p) => p.worker_id === w.id).map((p) => ({ date: p.pay_date, amount: p.amount, forMonth: monthOf(p.period_from) })), dayHours: dh,
-      });
-    });
-    return makePdf(pages);
+    const slips: Pg[] = [];
+    for (const mFrom of chosen) {
+      for (const w of rows.filter((x) => x.months.some((m) => m.from === mFrom)).sort(byPin)) {
+        const m = w.months.find((x) => x.from === mFrom)!;
+        slips.push(drawSlipPage({
+          site, name: w.name, pin: w.device_pin, agency: w.agency_name, rate: w.salary != null ? `₹${w.salary}/મહિનો` : `₹${w.rate}/${w.basis === 'hour' ? 'કલાક' : 'દિવસ'}`,
+          monthLabel: guMonth(m.from), present: m.present, payDays: m.days, hours: m.hours, earned: m.earned, paid: m.paid, balance: m.balance, totalBalance: w.balance,
+          days: buildDays(w, m, dh, today).map((d) => ({ date: d.date, hours: d.hours, kind: d.kind })),
+          pays: (pays.data ?? []).filter((p) => p.worker_id === w.id).map((p) => ({ date: p.pay_date, amount: p.amount, forMonth: monthOf(p.period_from) })), dayHours: dh,
+        }));
+        if (slips.length % 8 === 0) await new Promise((r) => setTimeout(r, 0)); // keep the page responsive
+      }
+    }
+    return makePdf(four ? await fourUp(slips) : slips);
   };
   const run = async (print: boolean) => {
     setBusy(true);
     await new Promise((r) => setTimeout(r, 30));
     try {
-      const url = build();
+      const url = await build();
       const blob = await (await fetch(url)).blob();
       const href = URL.createObjectURL(blob);
+      const span = chosen.length === 1 ? chosen[0].slice(0, 7) : `${chosen[0].slice(0, 7)}-to-${chosen[chosen.length - 1].slice(0, 7)}`;
       if (print) window.open(href, '_blank');
-      else { const a = document.createElement('a'); a.href = href; a.download = `slips-${mFrom.slice(0, 7)}-${withMonth.length}.pdf`; a.click(); }
+      else { const a = document.createElement('a'); a.href = href; a.download = `slips-${span}-${total}${four ? '-4up' : ''}.pdf`; a.click(); }
       setTimeout(() => URL.revokeObjectURL(href), 60000);
     } finally { setBusy(false); }
   };
   return (
-    <Modal open onClose={onClose} title={<span>Slips PDF <span className="text-sm font-normal text-slate-500">· {rows.length} worker(s)</span></span>} footer={<>
+    <Modal open onClose={onClose} title={<span>Slips PDF <span className="text-sm font-normal text-white/80">· {rows.length} worker(s)</span></span>} footer={<>
       <button className="btn-secondary mr-auto" onClick={onClose}>Close</button>
-      <button className="btn-secondary" disabled={busy || pays.isLoading || !withMonth.length} onClick={() => run(true)}>{busy ? <Spinner /> : <Printer className="h-4 w-4" />} Open to print</button>
-      <button className="btn-primary" disabled={busy || pays.isLoading || !withMonth.length} onClick={() => run(false)}>{busy ? <Spinner /> : <Download className="h-4 w-4" />} Download PDF</button>
+      <button className="btn-secondary" disabled={busy || pays.isLoading || !total} onClick={() => run(true)}>{busy ? <Spinner /> : <Printer className="h-4 w-4" />} Open to print</button>
+      <button className="btn-primary" disabled={busy || pays.isLoading || !total} onClick={() => run(false)}>{busy ? <Spinner /> : <Download className="h-4 w-4" />} Download PDF</button>
     </>}>
       <div className="space-y-3 text-sm">
-        <Field label="Month"><select className="input" value={mFrom} onChange={(e) => setMFrom(e.target.value)}>{ms.map((m) => <option key={m.from} value={m.from}>{m.label}</option>)}</select></Field>
-        <p className="rounded-lg bg-slate-50 p-2 text-slate-600">One page per worker ({withMonth.length} with this month): days present, earned, paid, remaining, the month calendar (✓ / ✗) and the money given. In Gujarati, big numbers.</p>
-        {withMonth.length < rows.length && <p className="text-xs text-amber-700">{rows.length - withMonth.length} ticked worker(s) have no attendance in this month and are left out.</p>}
-        <p className="text-xs text-slate-500">Total remaining of the ticked: <b>{money(rows.reduce((s, w) => s + Math.max(0, w.balance), 0))}</b></p>
+        <div>
+          <div className="mb-1 flex items-center justify-between text-xs font-medium text-slate-600">
+            <span>Months — tick one or more</span>
+            <span className="flex gap-2"><button className="text-brand-700 hover:underline" onClick={() => setPick(ms.map((m) => m.from))}>All</button><button className="text-slate-500 hover:underline" onClick={() => setPick([])}>None</button></span>
+          </div>
+          <div className="grid max-h-56 grid-cols-2 gap-1.5 overflow-auto sm:grid-cols-3">
+            {ms.map((m) => {
+              const on = pick.includes(m.from);
+              return (
+                <label key={m.from} className={cx('flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 ring-1', on ? 'bg-brand-50 font-semibold text-brand-900 ring-brand-400' : 'bg-white ring-slate-200 hover:bg-slate-50')}>
+                  <input type="checkbox" checked={on} onChange={() => setPick((p) => (p.includes(m.from) ? p.filter((x) => x !== m.from) : [...p, m.from]))} />
+                  <span className="flex-1">{m.label}</span><span className="text-[11px] text-slate-500">{count(m.from)}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+        <div>
+          <div className="mb-1 text-xs font-medium text-slate-600">Page layout</div>
+          <div className="grid grid-cols-2 gap-2">
+            {([[true, '4 slips per A4 page', 'Easy to print and cut'], [false, '1 slip per page', 'Big, for WhatsApp / phone']] as const).map(([v, t, sub]) => (
+              <button key={String(v)} onClick={() => setFour(v)} className={cx('flex items-center gap-2.5 rounded-lg p-2 text-left ring-1', four === v ? 'bg-brand-50 ring-2 ring-brand-500' : 'bg-white ring-slate-200 hover:bg-slate-50')}>
+                <span className={cx('grid h-10 w-8 shrink-0 gap-0.5 rounded border border-slate-400 bg-white p-0.5', v ? 'grid-cols-2 grid-rows-2' : '')}>{Array.from({ length: v ? 4 : 1 }, (_, i) => <span key={i} className="rounded-sm bg-brand-300" />)}</span>
+                <span><span className="block font-semibold">{t}</span><span className="text-xs text-slate-500">{sub}</span></span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="rounded-lg bg-slate-50 p-2 text-slate-600"><b>{total}</b> slip(s) in {chosen.length} month(s) → <b>{pages}</b> page(s). Each slip: days present, earned, paid, remaining, the month calendar and the money given, in Gujarati. Month by month, in machine ID order.</p>
       </div>
     </Modal>
   );
