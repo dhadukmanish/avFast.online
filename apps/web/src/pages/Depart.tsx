@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Tag, CalendarDays, IndianRupee, Printer, Settings2, Users, Wand2 } from 'lucide-react';
+import { Tag, CalendarDays, FileSpreadsheet, IndianRupee, Printer, Settings2, Users, Wand2 } from 'lucide-react';
 import { applyRules, dateRange, fmtDate, money, ruleDayHours, todayIST, withRules, type AttRules } from '@afb/shared';
 import { api, qs, useSave } from '@/lib/api';
 import { useSiteId } from '@/lib/hooks';
@@ -8,7 +8,7 @@ import { n2 } from '@/lib/payout';
 import { chip, tone } from '@/lib/tones';
 import { WorkerCard } from './WorkerCard';
 import { AgencyPanel } from './AgencyAccount';
-import { SalaryDialog, SlipsDialog } from './Slips';
+import { ExcelDialog, SalaryDialog, SlipsDialog } from './Slips';
 import { DataTable, type Column } from '@/components/DataTable';
 import { GroupDialog } from '@/components/GroupDialog';
 import { DateInput } from '@/components/DateInput';
@@ -39,6 +39,7 @@ export default function Depart() {
   const [rules, setRules] = useState(false);
   const [rateBox, setRateBox] = useState(false);
   const [slips, setSlips] = useState(false);
+  const [xls, setXls] = useState(false);
   const [salBox, setSalBox] = useState(false);
   useEffect(() => { setSel([]); setAmt({}); }, [month, agencyId, siteId]);
   const agency = (all.data ?? []).find((a) => a.id === agencyId);
@@ -117,6 +118,7 @@ export default function Depart() {
           {sel.length > 0 && <button className="btn-secondary btn-sm" title="Set Pay now = balance for the ticked workers" onClick={() => setAmt((p) => { const n = { ...p }; for (const w of rows) if (sel.includes(w.id)) n[w.id] = String(Math.max(0, w.balance)); return n; })}><Wand2 className="h-4 w-4" /> Fill balance</button>}
           {sel.length > 0 && <button className="btn-secondary btn-sm" title="Print / PDF the slips of the ticked workers" onClick={() => setSlips(true)}><Printer className="h-4 w-4" /> Slips PDF ({sel.length})</button>}
           {sel.length > 0 && (all.data ?? []).some((a) => a.is_salaried && rows.some((w) => sel.includes(w.id) && w.agency_id === a.id)) && <button className="btn-secondary btn-sm" onClick={() => setSalBox(true)}><Tag className="h-4 w-4" /> Set salary</button>}
+          <button className="btn-secondary btn-sm" disabled={!rows.length} title="Month sheet in Excel (ticked workers, or all shown)" onClick={() => setXls(true)}><FileSpreadsheet className="h-4 w-4 text-emerald-700" /> Excel{sel.length ? ` (${sel.length})` : ''}</button>
           <button className="btn-secondary btn-sm" disabled={!rows.length} onClick={() => setAtt(true)}><CalendarDays className="h-4 w-4" /> View attendance{sel.length ? ` (${sel.length})` : ''}</button>
           <button className="btn-primary btn-sm" disabled={!chosen.length} onClick={() => setOpen(true)}><IndianRupee className="h-4 w-4" /> Pay {chosen.length ? `${chosen.length} · ${money(total)}` : ''}</button>
         </div>
@@ -133,6 +135,7 @@ export default function Depart() {
       )}
       {open && q.data && <PaySummary rows={chosen} pay={pay} siteId={siteId} dayHours={dh} onClose={() => setOpen(false)} onDone={() => { setOpen(false); setSel([]); setAmt({}); }} />}
       {grpDlg && <GroupDialog ids={sel} groups={groups} onClose={() => setGrpDlg(false)} onDone={() => setGrpDlg(false)} />}
+      {xls && <ExcelDialog rows={sel.length ? (q.data?.rows ?? []).filter((w) => sel.includes(w.id)) : rows} dh={dh} onClose={() => setXls(false)} />}
       {slips && <SlipsDialog rows={(q.data?.rows ?? []).filter((w) => sel.includes(w.id))} dh={dh} onClose={() => setSlips(false)} />}
       {salBox && <SalaryDialog rows={(q.data?.rows ?? []).filter((w) => sel.includes(w.id))} onClose={() => setSalBox(false)} />}
       {rateBox && <RateDialog rows={(q.data?.rows ?? []).filter((w) => sel.includes(w.id))} onClose={() => setRateBox(false)} />}
