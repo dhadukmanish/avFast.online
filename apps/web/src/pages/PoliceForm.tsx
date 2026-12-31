@@ -11,7 +11,7 @@ import { useAuth } from '@/lib/store';
 import { Loading, Spinner, Switch } from '@/components/ui';
 
 /** Gujarati + English labels exactly as on the printed "Police verification revised form". */
-const ROWS1: [string, string, string][] = [
+export const ROWS1: [string, string, string][] = [
   ['1.', 'વર્કરનુ નામ અને સુરતનુ સરનામુ સંપર્ક નંબર', "Worker's name And surat address/ Contact number"],
   ['2.', 'કંપનીનુ નામ', 'Company Name'],
   ['3.', 'વર્કર દ્વારા લેવાનાર કામનો પ્રકાર/કંપનીમાં તેના કામનો વિભાગ', 'Type of work undertaken by the worker/division of his work in the company'],
@@ -23,7 +23,7 @@ const ROWS1: [string, string, string][] = [
   ['9.', 'લેબર/વર્કર/કાયમી એમ્પ્લોયના ભારતીય નાગરિકત્વના પુરાવા(ચુંટણીકાર્ડ)', 'Proof of indian citizenship of the laborer/worker/permanent employee (Election Card)'],
   ['10.', 'લેબર/વર્કર/કાયમી એમ્પ્લોયના મૂળ વતનના સંપર્ક', "Contact details of the laborer/worker/ permanent employee's home country"],
 ];
-const ROWS2: [string, string, string][] = [
+export const ROWS2: [string, string, string][] = [
   ['A.', 'જે તે ગામ શહેરના રહેઠાણનુ સરનામુ', 'address of Residence in each village or city'],
   ['B.', 'જે તે રહેઠાણના ગામના સરપંચ/ કોપોરેટરનો સંપર્ક નંબર', 'Contact number of the Sarpanch/ Corporator of the village where the person resides'],
   ['C.', 'રહેઠાણ જે વિસ્તારમાં હોય તેને લાગુ પડતા પોલીસ સ્ટેશનનો નંબર', 'Number of the police station applicable to the area where the residence is located'],
@@ -41,12 +41,15 @@ const aadhaar = (a?: string | null) => (a ? a.replace(/(\d{4})(?=\d)/g, '$1 ') :
 function values(w: any, orgName?: string): ReactNode[][] {
   const site = w.site ?? {};
   const ag = w.agency;
+  // Worker's own value, else the agency's common value (Police verification → Agency form details).
+  const dft = (ag?.police_defaults ?? {}) as Record<string, string>;
+  const v = (k: string, own?: string | null) => (own && String(own).trim() ? own : dft[k] || '');
   const p1: ReactNode[] = [
     <>{w.name}{w.father_name ? ` (S/o ${w.father_name})` : ''}<br />{w.surat_address}<br />{w.mobile && <>Mo. {w.mobile}</>}</>,
-    <><b>{site.company_name || orgName}</b><br />Site: {j(site.name, site.address, site.city)}<br />{site.contact_person && <>Contact: {pm(site.contact_person, site.contact_mobile)}</>}</>,
-    j(w.work_type, w.work_division),
-    w.employment_type === 'permanent' ? 'કાયમી / Permanent' : 'કૉન્ટ્રાક્ટ આધરીત / Contract based',
-    w.pay_scale || (Number(w.rate) ? `₹${Number(w.rate)} per ${w.rate_type === 'day' ? 'day' : 'hour'}` : ''),
+    <><b>{v('police_company', w.police_company) || site.company_name || orgName}</b><br />Site: {j(site.name, site.address, site.city)}<br />{site.contact_person && <>Contact: {pm(site.contact_person, site.contact_mobile)}</>}</>,
+    w.work_division ? j(w.work_type, w.work_division) : dft.work_text || w.work_type || '',
+    (dft.employment_type || w.employment_type) === 'permanent' ? 'કાયમી / Permanent' : 'કૉન્ટ્રાક્ટ આધરીત / Contract based',
+    v('pay_scale', w.pay_scale) || (Number(w.rate) ? `₹${Number(w.rate)} per ${w.rate_type === 'day' ? 'day' : 'hour'}` : ''),
     ag ? <>{ag.name}<br />{pm(ag.contact_person, ag.mobile)}<br />{ag.address}</> : 'Direct (company)',
     ag ? <>{ag.license_no}{ag.gst_no ? <><br />GST: {ag.gst_no}</> : null}</> : '',
     <>(૧) {aadhaar(w.aadhaar_no)}<br />(૨) {w.driving_license_no}</>,
@@ -58,8 +61,8 @@ function values(w: any, orgName?: string): ReactNode[][] {
     pm(w.sarpanch_name, w.sarpanch_mobile),
     pm(w.native_police_station, w.native_police_phone),
     <>{pm(w.relative1_name, w.relative1_mobile)}<br />{pm(w.relative2_name, w.relative2_mobile)}</>,
-    pm(w.landlord_name, w.landlord_mobile),
-    <>{pm(w.acquaintance1_name, w.acquaintance1_mobile)}<br />{pm(w.acquaintance2_name, w.acquaintance2_mobile)}</>,
+    pm(v('landlord_name', w.landlord_name), v('landlord_mobile', w.landlord_mobile)),
+    <>{pm(v('acquaintance1_name', w.acquaintance1_name), v('acquaintance1_mobile', w.acquaintance1_mobile))}<br />{pm(v('acquaintance2_name', w.acquaintance2_name), v('acquaintance2_mobile', w.acquaintance2_mobile))}</>,
     null,
   ];
   return [p1, p2];

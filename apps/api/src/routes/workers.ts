@@ -338,6 +338,42 @@ export default async function workerRoutes(app: FastifyInstance) {
     return { message: `${r.length} worker(s) updated${n ? ` · their IDs will be removed from ${n} machine(s)` : ''}` };
   });
 
+  /** Police form details common to an agency's workers (rows 2–5, E, F) + the agency's rows 6–7. Shown on every form of its workers. */
+  const POLICE_KEYS = ['police_company', 'work_text', 'employment_type', 'pay_scale', 'landlord_name', 'landlord_mobile', 'acquaintance1_name', 'acquaintance1_mobile', 'acquaintance2_name', 'acquaintance2_mobile'] as const;
+  const WORKER_COL: Record<string, string> = { police_company: 'police_company', work_text: 'work_division', pay_scale: 'pay_scale', landlord_name: 'landlord_name', landlord_mobile: 'landlord_mobile', acquaintance1_name: 'acquaintance1_name', acquaintance1_mobile: 'acquaintance1_mobile', acquaintance2_name: 'acquaintance2_name', acquaintance2_mobile: 'acquaintance2_mobile' };
+  app.put('/api/agencies/:id/police', async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    if (req.auth.role === 'viewer') throw badRequest('View-only access');
+    const id = parse(z.string().uuid(), req.params.id);
+    const t = (n: number) => z.string().trim().max(n).nullable().optional();
+    const b = parse(z.object({
+      defaults: z.object({
+        police_company: t(200), work_text: t(200), employment_type: z.enum(['', 'contract', 'permanent']).nullable().optional(), pay_scale: t(200),
+        landlord_name: t(120), landlord_mobile: t(40), acquaintance1_name: t(120), acquaintance1_mobile: t(40), acquaintance2_name: t(120), acquaintance2_mobile: t(40),
+      }),
+      agency: z.object({ contact_person: t(120), mobile: t(40), address: t(400), license_no: t(120) }).optional(),
+      clear_workers: z.boolean().optional(),
+    }), req.body);
+    const [a] = await sql`select id, name from agencies where id = ${id}`;
+    if (!a) throw badRequest('Agency not found');
+    const defaults = Object.fromEntries(POLICE_KEYS.map((k) => [k, (b.defaults[k] ?? '').trim()]).filter(([, v]) => v));
+    await sql`update agencies set police_defaults = ${sql.json(defaults)} where id = ${id}`;
+    let extra = '';
+    if (b.agency) {
+      if (req.auth.role !== 'admin') extra = ' · contact / licence need admin';
+      else { await sql`update agencies set ${sql({ contact_person: b.agency.contact_person || null, mobile: b.agency.mobile || null, address: b.agency.address || null, license_no: b.agency.license_no || null })} where id = ${id}`; }
+    }
+    // Let the agency value show for everyone: clear the workers' own values of the rows filled here.
+    if (b.clear_workers) {
+      const cols = Object.keys(defaults).map((k) => WORKER_COL[k]).filter(Boolean);
+      if (cols.length) {
+        const r = await sql`update workers set ${sql(Object.fromEntries(cols.map((c) => [c, null])))}, updated_at = now() where agency_id = ${id} ${inList('site_id', req.auth.sites)} returning id`;
+        extra += ` · own values cleared on ${r.length} worker(s)`;
+      }
+    }
+    await logActivity(req.auth.id, 'agency.police', `${a.name}: ${Object.keys(defaults).join(', ')}${extra}`);
+    return { message: `Saved for all workers of ${a.name}${extra}` };
+  });
+
   // Police verification status in bulk.
   app.post('/api/workers/police-status', async (req) => {
     const b = parse(z.object({ ids: z.array(z.string().uuid()).min(1), police_status: z.enum(['pending', 'submitted', 'approved', 'rejected']), date: d() }), req.body);
