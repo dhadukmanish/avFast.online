@@ -63,10 +63,9 @@ export default async function vendorBillRoutes(app: FastifyInstance) {
     return a;
   };
 
-  /** A child bill must point to a parent bill (not a child) of the same agency. */
-  const checkParent = async (b: z.infer<typeof billSchema>, selfId?: string) => {
-    if (b.bill_kind !== 'child') return null;
-    if (!b.parent_id) throw badRequest('Choose the parent bill');
+  /** A child bill may wait without a parent (linked later); when given, the parent is a parent bill of the same agency. */
+  const checkParent = async (b: { bill_kind: string; parent_id?: string | null; agency_id: string }, selfId?: string) => {
+    if (b.bill_kind !== 'child' || !b.parent_id) return null;
     if (b.parent_id === selfId) throw badRequest('A bill cannot be its own parent');
     const [p] = await sql`select agency_id, bill_kind from vendor_bills where id = ${b.parent_id} and not is_deleted`;
     if (!p) throw notFound('Parent bill not found');
@@ -146,6 +145,22 @@ export default async function vendorBillRoutes(app: FastifyInstance) {
     });
     await logActivity(req.auth.id ?? null, 'bill.edit', `#${old.bill_no}: ${total}`);
     return { id, total, message: `Bill #${old.bill_no} saved: ₹${total}` };
+  });
+
+  /** Link child bills to a parent bill (or unlink them: parent_id null). */
+  app.put('/api/vendor-bills/link', async (req) => {
+    const b = parse(z.object({ ids: z.array(z.string().uuid()).min(1).max(500), parent_id: z.string().uuid().nullable() }), req.body);
+    const bills = await sql`select id, bill_no, agency_id, bill_kind, site_id from vendor_bills where id in ${sql(b.ids)} and not is_deleted`;
+    if (bills.length !== b.ids.length) throw notFound('Bill not found');
+    for (const x of bills) {
+      assertSite(req, x.site_id);
+      if (x.bill_kind !== 'child') throw badRequest(`Bill #${x.bill_no} is a parent bill`);
+      await checkParent({ bill_kind: 'child', parent_id: b.parent_id, agency_id: x.agency_id }, x.id);
+    }
+    await sql`update vendor_bills set parent_id = ${b.parent_id}, edited_at = now() where id in ${sql(b.ids)}`;
+    const [p] = b.parent_id ? await sql`select bill_no from vendor_bills where id = ${b.parent_id}` : [null];
+    await logActivity(req.auth.id ?? null, 'bill.link', `${bills.map((x) => `#${x.bill_no}`).join(', ')} → ${p ? `#${p.bill_no}` : 'none'}`);
+    return { message: p ? `${bills.length} child bill(s) linked to #${p.bill_no}` : `${bills.length} bill(s) unlinked` };
   });
 
   app.delete('/api/vendor-bills/:id', async (req: FastifyRequest<{ Params: { id: string } }>) => {

@@ -39,7 +39,7 @@ export default function VendorBills() {
 
   const cols: Column<Bill>[] = [
     { key: 'no', header: 'Bill #', className: 'w-16', sort: (b) => b.bill_no, cell: (b) => <span className="font-bold text-brand-700">#{b.bill_no}</span> },
-    { key: 'kind', header: 'Type', sort: (b) => (b.bill_kind === 'child' ? `Child of #${b.parent_no}` : 'Parent'), cell: (b) => b.bill_kind === 'child' ? <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-bold text-violet-800">Child of #{b.parent_no}</span> : <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-bold text-sky-800">Parent</span> },
+    { key: 'kind', header: 'Type', sort: (b) => (b.bill_kind === 'child' ? (b.parent_no ? `Child of #${b.parent_no}` : 'Child – not linked') : 'Parent'), cell: (b) => b.bill_kind === 'child' ? (b.parent_no ? <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-bold text-violet-800">Child of #{b.parent_no}</span> : <span className="rounded-full border border-dashed border-violet-400 bg-white px-2 py-0.5 text-xs font-bold text-violet-700">Child · not linked</span>) : <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-bold text-sky-800">Parent</span> },
     { key: 'date', header: 'Date', sort: (b) => b.bill_date, cell: (b) => fmtDate(b.bill_date) },
     { key: 'agency', header: 'Agency', sort: (b) => b.agency_name, cell: (b) => <span className="font-semibold">{b.agency_name}</span> },
     { key: 'ref', header: 'Ref', sort: (b) => b.ref_no ?? '', cell: (b) => b.ref_no ?? '' },
@@ -98,7 +98,7 @@ export default function VendorBills() {
         <DataTable grid dense search storageKey="vendor-bills" rows={bills} columns={cols} onRowClick={(b) => setView(b.id)} initialSort={{ key: 'date', dir: 'desc' }} onRefresh={() => q.refetch()} found={(n) => `(${n}) bills`} />
       )}
       {edit && <BillEditor bill={edit === 'new' ? null : edit} bills={all} agencies={agencies} defaultAgency={agencyId} onClose={() => setEdit(null)} onSaved={(id) => { setEdit(null); setView(id); }} />}
-      {viewing && <BillView key={viewing.id} bill={viewing} kids={all.filter((k) => k.parent_id === viewing.id)} onOpen={setView} onClose={() => setView(null)} onEdit={() => { setEdit(viewing); setView(null); }} onPay={() => setPay({ agencyId: viewing.agency_id, billId: viewing.id })} onSend={() => setSend({ agencyId: viewing.agency_id, billId: viewing.id })} />}
+      {viewing && <BillView key={viewing.id} bill={viewing} all={all} kids={all.filter((k) => k.parent_id === viewing.id)} onOpen={setView} onClose={() => setView(null)} onEdit={() => { setEdit(viewing); setView(null); }} onPay={() => setPay({ agencyId: viewing.agency_id, billId: viewing.id })} onSend={() => setSend({ agencyId: viewing.agency_id, billId: viewing.id })} />}
       {pay && <PayDialog bills={all} agencies={agencies} agencyId={pay.agencyId} billId={pay.billId} onClose={() => setPay(null)} onDone={(aid, ids) => { setPay(null); setSend({ agencyId: aid, billId: ids.length === 1 ? ids[0] : undefined }); }} />}
       {send && <SendDialog bills={all} agencyId={send.agencyId} billId={send.billId} onClose={() => setSend(null)} />}
     </div>
@@ -148,7 +148,7 @@ function BillEditor({ bill, bills, agencies, defaultAgency, onClose, onSaved }: 
     <Modal open onClose={onClose} size="full" title={bill ? `Edit bill #${bill.bill_no}` : 'New bill'} footer={<>
       <span className="mr-auto text-lg font-bold tabular-nums text-brand-800">Total {money(total)}{hold > 0 && <span className="ml-2 text-sm font-semibold text-amber-700">· hold {money(hold)} · pay {money(r2(total - hold))}</span>}</span>
       <button className="btn-secondary" onClick={onClose}>Cancel</button>
-      <button className="btn-primary" disabled={!agencyId || !used.length || total <= 0 || bad || (kind === 'child' && !parentId) || save.isPending} onClick={submit}>{save.isPending && <Spinner />} Save bill</button>
+      <button className="btn-primary" disabled={!agencyId || !used.length || total <= 0 || bad || save.isPending} onClick={submit}>{save.isPending && <Spinner />} Save bill</button>
     </>}>
       <div className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr]">
         <Field label="Agency / vendor" required>
@@ -162,8 +162,8 @@ function BillEditor({ bill, bills, agencies, defaultAgency, onClose, onSaved }: 
         <label className="flex items-center gap-1.5 text-sm font-semibold"><input type="radio" name="bill-kind" checked={kind === 'parent'} onChange={() => setKind('parent')} /> Parent bill</label>
         <label className={cx('flex items-center gap-1.5 text-sm font-semibold', hasKids && 'opacity-50')} title={hasKids ? 'This bill has child bills' : ''}><input type="radio" name="bill-kind" disabled={hasKids} checked={kind === 'child'} onChange={() => setKind('child')} /> Child bill</label>
         {kind === 'child' && (
-          <select className={cx('input !w-auto min-w-[240px] !py-1.5', !parentId && '!border-amber-500')} value={parentId} onChange={(e) => setParentId(e.target.value)}>
-            <option value="">{agencyId ? (parents.length ? 'Choose the parent bill…' : 'No parent bill for this agency yet') : 'Choose the agency first'}</option>
+          <select className="input !w-auto min-w-[260px] !py-1.5" value={parentId} onChange={(e) => setParentId(e.target.value)}>
+            <option value="">Not linked yet (link to a parent later)</option>
             {parents.map((b) => <option key={b.id} value={b.id}>#{b.bill_no} · {fmtDate(b.bill_date)} · {money(b.total)}</option>)}
           </select>
         )}
@@ -211,7 +211,46 @@ function BillEditor({ bill, bills, agencies, defaultAgency, onClose, onSaved }: 
   );
 }
 
-function BillView({ bill: b, kids, onOpen, onClose, onEdit, onPay, onSend }: { bill: Bill; kids: Bill[]; onOpen: (id: string) => void; onClose: () => void; onEdit: () => void; onPay: () => void; onSend: () => void }) {
+/** Child bill: link it to a parent bill of the same agency, change the parent, or unlink. */
+function LinkParent({ bill: b, bills }: { bill: Bill; bills: Bill[] }) {
+  const parents = bills.filter((x) => x.agency_id === b.agency_id && x.bill_kind !== 'child' && x.id !== b.id);
+  const [pid, setPid] = useState(b.parent_id ?? '');
+  const save = useSave<{ message: string }>({ invalidate: ['vendor-bills'] });
+  return (
+    <div className={cx('mb-2 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm', b.parent_id ? 'bg-violet-50' : 'border border-dashed border-violet-400 bg-white')}>
+      <span className="font-semibold text-violet-800">{b.parent_id ? 'Parent bill' : 'Not linked to a parent yet'}</span>
+      <select className="input !w-auto min-w-[220px] !py-1" value={pid} onChange={(e) => setPid(e.target.value)}>
+        <option value="">{parents.length ? 'Choose the parent bill…' : 'No parent bill for this agency yet'}</option>
+        {parents.map((x) => <option key={x.id} value={x.id}>#{x.bill_no} · {fmtDate(x.bill_date)} · {money(x.total)}</option>)}
+      </select>
+      <button className="btn-primary btn-sm" disabled={!pid || pid === b.parent_id || save.isPending} onClick={() => save.mutate({ method: 'put', url: '/api/vendor-bills/link', body: { ids: [b.id], parent_id: pid } })}>{save.isPending && <Spinner />} Link to parent</button>
+      {b.parent_id && <button className="btn-secondary btn-sm" disabled={save.isPending} onClick={() => save.mutate({ method: 'put', url: '/api/vendor-bills/link', body: { ids: [b.id], parent_id: null } }, { onSuccess: () => setPid('') })}>Unlink</button>}
+    </div>
+  );
+}
+
+/** Parent bill: pick waiting (unlinked) child bills of the same agency and join them to it. */
+function AddChildren({ bill: b, bills }: { bill: Bill; bills: Bill[] }) {
+  const waiting = bills.filter((x) => x.bill_kind === 'child' && !x.parent_id && x.agency_id === b.agency_id);
+  const [pick, setPick] = useState<string[]>([]);
+  const save = useSave<{ message: string }>({ invalidate: ['vendor-bills'], onSuccess: () => setPick([]) });
+  return (
+    <div className="mb-2 rounded-lg border border-dashed border-violet-400 bg-white px-3 py-2 text-sm">
+      <div className="mb-1 font-semibold text-violet-800">{waiting.length} child bill(s) of this agency are not linked — tick to add here</div>
+      <div className="flex flex-wrap gap-1.5">
+        {waiting.map((x) => (
+          <label key={x.id} className={cx('flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ring-1', pick.includes(x.id) ? 'bg-violet-100 font-semibold ring-violet-400' : 'ring-slate-200')}>
+            <input type="checkbox" checked={pick.includes(x.id)} onChange={() => setPick((p) => (p.includes(x.id) ? p.filter((y) => y !== x.id) : [...p, x.id]))} />
+            #{x.bill_no} · {fmtDate(x.bill_date)} · {money(x.total)}
+          </label>
+        ))}
+        <button className="btn-primary btn-sm ml-auto" disabled={!pick.length || save.isPending} onClick={() => save.mutate({ method: 'put', url: '/api/vendor-bills/link', body: { ids: pick, parent_id: b.id } })}>{save.isPending && <Spinner />} Add {pick.length || ''} as child</button>
+      </div>
+    </div>
+  );
+}
+
+function BillView({ bill: b, all, kids, onOpen, onClose, onEdit, onPay, onSend }: { bill: Bill; all: Bill[]; kids: Bill[]; onOpen: (id: string) => void; onClose: () => void; onEdit: () => void; onPay: () => void; onSend: () => void }) {
   const save = useSave({ invalidate: ['vendor-bills'] });
   const [rel, setRel] = useState(false);
   const kidsHold = r2(kids.reduce((s, k) => s + k.hold_left, 0));
@@ -229,6 +268,8 @@ function BillView({ bill: b, kids, onOpen, onClose, onEdit, onPay, onSend }: { b
         <div className="rounded-lg bg-emerald-50 p-2"><div className="text-xs text-slate-500">Paid</div><div className="text-lg font-bold tabular-nums text-emerald-700">{money(b.paid)}</div></div>
         <div className={cx('rounded-lg p-2', b.due_now > 0.009 ? 'bg-red-50' : 'bg-emerald-50')}><div className="text-xs text-slate-500">Pay now</div><div className={cx('text-lg font-bold tabular-nums', b.due_now > 0.009 ? 'text-red-700' : 'text-emerald-700')}>{money(b.due_now)}</div></div>
       </div>
+      {b.bill_kind === 'child' && <LinkParent bill={b} bills={all} />}
+      {b.bill_kind !== 'child' && all.some((x) => x.bill_kind === 'child' && !x.parent_id && x.agency_id === b.agency_id) && <AddChildren bill={b} bills={all} />}
       {b.bill_kind === 'child' && b.parent_id && <button className="mb-2 rounded-full bg-violet-100 px-3 py-1 text-xs font-bold text-violet-800 hover:bg-violet-200" onClick={() => onOpen(b.parent_id!)}>Child bill of #{b.parent_no} — open parent</button>}
       <div className="mb-2 text-xs text-slate-500">{fmtDate(b.bill_date)}{b.ref_no ? ` · Ref ${b.ref_no}` : ''}{b.note ? ` · ${b.note}` : ''}</div>
       <table className="w-full text-sm">
