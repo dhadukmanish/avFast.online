@@ -5,7 +5,7 @@ import { dateRange, fmtDate, money, todayIST } from '@afb/shared';
 import { api, qs, useSave } from '@/lib/api';
 import { useAuth } from '@/lib/store';
 import { drawSlip, guMonth } from '@/lib/slip';
-import { useSiteId } from '@/lib/hooks';
+import { useSiteId, usePerm } from '@/lib/hooks';
 import { n2 } from '@/lib/payout';
 import { chip, tone } from '@/lib/tones';
 import { Field, Loading, Modal, Spinner, cx } from '@/components/ui';
@@ -50,6 +50,7 @@ export function WorkerCard({ worker, onClose, onPay }: { worker: Row; onClose: (
 
   const build = (m: typeof cur | undefined): DayLine[] => (m ? buildDays(w, m, dh, today) : []);
   const days: DayLine[] = useMemo(() => build(cur), [cur?.from, w, dh, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mayWa = usePerm()('depart.whatsapp');
   const [slip, setSlip] = useState(false);
   const count = (k: Kind) => days.filter((d) => d.kind === k).length;
   const extra = days.reduce((s, d) => s + (w.attx ? 0 : Math.max(0, d.hours - dh)), 0);
@@ -67,7 +68,7 @@ export function WorkerCard({ worker, onClose, onPay }: { worker: Row; onClose: (
     } footer={<>
       <span className="mr-auto self-center text-xs text-slate-500">History of the last 12 months</span>
       <button className="btn-secondary" onClick={onClose}>Close</button>
-      <button className="btn-secondary !border-emerald-300 !text-emerald-800" onClick={() => setSlip(true)} disabled={!months.length}><MessageCircle className="h-4 w-4" /> WhatsApp slip</button>
+      {mayWa && <button className="btn-secondary !border-emerald-300 !text-emerald-800" onClick={() => setSlip(true)} disabled={!months.length}><MessageCircle className="h-4 w-4" /> WhatsApp slip</button>}
       {onPay && w.balance > 0 && <button className="btn-primary" onClick={() => onPay(w)}><IndianRupee className="h-4 w-4" /> Pay {money(w.balance)}</button>}
     </>}>
       {q.isLoading ? <Loading /> : <div className="space-y-2.5 text-[13px]">

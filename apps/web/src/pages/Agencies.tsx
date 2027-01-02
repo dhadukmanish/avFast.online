@@ -7,7 +7,7 @@ import { BASES, UNITS, basisShort, num, type RateLine } from '@/lib/payout';
 import { Link } from 'react-router-dom';
 import { Pencil, Plus, Users } from 'lucide-react';
 import { useSave } from '@/lib/api';
-import { useAgencies, useIsAdmin, useSites, useWorkTypes, type Agency } from '@/lib/hooks';
+import { useAgencies, usePerm, useSites, useWorkTypes, type Agency } from '@/lib/hooks';
 import { ImagePick } from '@/components/Upload';
 import { Badge, Empty, Field, Loading, Modal, PageHeader, SearchBox, Spinner, Switch, cx } from '@/components/ui';
 
@@ -15,14 +15,14 @@ export const AGENCY_BLANK = { name: '', contact_person: '', mobile: '', address:
 
 export default function Agencies() {
   const { data, isLoading } = useAgencies();
-  const isAdmin = useIsAdmin();
+  const may = usePerm();
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState<(typeof AGENCY_BLANK & { id?: string }) | null>(null);
   const list = (data ?? []).filter((a) => !q || a.name.toLowerCase().includes(q.toLowerCase()));
   const open = (a?: Agency) => setEdit(a ? { ...AGENCY_BLANK, ...Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v ?? (k === 'license_file' ? null : '')])), work_type_ids: a.work_types.map((t) => t.id), rates: (a as any).rates ?? [] } as any : { ...AGENCY_BLANK, rates: [] } as any);
   return (
     <div>
-      <PageHeader title="Agencies" subtitle="Labour contractors / recruitment agencies" actions={isAdmin && <button className="btn-primary" onClick={() => open()}><Plus className="h-4 w-4" /> Add agency</button>} />
+      <PageHeader title="Agencies" subtitle="Labour contractors / recruitment agencies" actions={may('agencies.add') && <button className="btn-primary" onClick={() => open()}><Plus className="h-4 w-4" /> Add agency</button>} />
       <SearchBox value={q} onChange={setQ} className="mb-3" />
       {isLoading ? <Loading /> : !list.length ? <div className="card"><Empty icon={<Users className="h-10 w-10" />} title="No agencies" /></div> : (
         <div className="card divide-y divide-line">
@@ -34,7 +34,7 @@ export default function Agencies() {
                 <div className="mt-0.5 flex flex-wrap gap-1">{(a as any).is_salaried && <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[11px] font-semibold text-teal-800">Salaried · monthly salary</span>}{(a as any).is_depart && <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[11px] font-semibold text-violet-800">Depart · {(a as any).depart_pay === 'person' ? 'pay per person' : 'pay to agency'}</span>}{(a as any).is_depart || (a as any).is_salaried ? null : (a as any).rates?.length ? (a as any).rates.map((r: any) => <span key={r.id} className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-800">{basisShort(r.basis)}: {r.name} ₹{num(r.rate)}/{r.unit}</span>) : <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800">No payout setting</span>}</div>
               </div>
               <Link to={`/workers`} className="text-xs text-slate-500">{a.workers} workers</Link>
-              {isAdmin && <button className="btn-ghost btn-sm" onClick={() => open(a)} aria-label="Edit"><Pencil className="h-4 w-4" /></button>}
+              {may('agencies.edit') && <button className="btn-ghost btn-sm" onClick={() => open(a)} aria-label="Edit"><Pencil className="h-4 w-4" /></button>}
             </div>
           ))}
         </div>
@@ -72,8 +72,25 @@ export function AgencyForm({ value, onClose }: { value: typeof AGENCY_BLANK & { 
       setBusy(false);
     }
   } };
+  const may = usePerm();
+  // Delete: removed when nothing uses it; with workers / bills / payments it is made inactive instead (history stays).
+  const remove = async () => {
+    if (!id || !confirm(`Delete agency "${f.name}"?\n\nIf it has workers, bills or payments it will be made INACTIVE instead (its history is kept).`)) return;
+    setBusy(true);
+    try {
+      const r = await api.del<{ message: string }>(`/api/agencies/${id}`);
+      qc.invalidateQueries({ queryKey: ['agencies'] });
+      toast.success(r.message);
+      onClose();
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <Modal size="lg" open onClose={onClose} title={f.id ? 'Edit agency' : 'New agency'} footer={<>
+      {id && may('agencies.delete') && <button className="btn-secondary mr-auto text-red-700" disabled={busy} onClick={remove}><Trash2 className="h-4 w-4" /> Delete</button>}
       <button className="btn-secondary" onClick={onClose}>Cancel</button>
       <button className="btn-primary" disabled={!f.name || save.isPending} onClick={() => save.mutate()}>{save.isPending && <Spinner />} Save</button>
     </>}>

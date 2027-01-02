@@ -1,11 +1,34 @@
 import { useQuery } from '@tanstack/react-query';
-import { addDays, can, todayIST, type Permission } from '@afb/shared';
+import { useLocation } from 'react-router-dom';
+import { addDays, can, moduleOfPath, rolePerms, todayIST, type Permission } from '@afb/shared';
 import { api, qs } from './api';
 import { useAuth, useSite } from './store';
 
+/** The rights ("module.action") of the signed-in user. */
+export const usePerms = () => {
+  const u = useAuth((s) => s.session?.user);
+  return rolePerms(u?.role, u?.perms);
+};
+/** usePerm()('police.print') → may this user do it? */
+export const usePerm = () => {
+  const perms = usePerms();
+  return (p: string) => perms.includes(p);
+};
+/**
+ * can('write') etc. For Custom users 'write' means: any action (besides view) on the page that is open now,
+ * and "module.action" asks for one right.
+ */
 export const useCan = () => {
-  const role = useAuth((s) => s.session?.user.role);
-  return (p: Permission) => can(role, p);
+  const u = useAuth((s) => s.session?.user);
+  const perms = rolePerms(u?.role, u?.perms);
+  const path = useLocation().pathname;
+  return (p: Permission | `${string}.${string}`) => {
+    if (p.includes('.')) return perms.includes(p);
+    if (u?.role !== 'custom') return can(u?.role, p as Permission);
+    if (p !== 'write') return false;
+    const m = moduleOfPath(path);
+    return !!m && perms.some((x) => x.startsWith(`${m.key}.`) && x !== `${m.key}.view`);
+  };
 };
 export const useIsAdmin = () => useAuth((s) => s.session?.user.role === 'admin');
 

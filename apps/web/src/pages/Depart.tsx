@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Tag, CalendarDays, FileSpreadsheet, IndianRupee, Printer, Settings2, Users, Wand2 } from 'lucide-react';
 import { applyRules, dateRange, fmtDate, money, ruleDayHours, todayIST, withRules, type AttRules } from '@afb/shared';
 import { api, qs, useSave } from '@/lib/api';
-import { useSiteId } from '@/lib/hooks';
+import { useSiteId, usePerm } from '@/lib/hooks';
 import { n2 } from '@/lib/payout';
 import { chip, tone } from '@/lib/tones';
 import { WorkerCard } from './WorkerCard';
@@ -29,6 +29,7 @@ export default function Depart() {
   const [onlyDue, setOnlyDue] = useState(true);
   const [grp, setGrp] = useState('');
   const [grpDlg, setGrpDlg] = useState(false);
+  const may = usePerm();
   const [find, setFind] = useState('');
   const q = useQuery({ queryKey: ['depart', month, siteId, agencyId], queryFn: () => api.get<{ day_hours: number; agencies: any[]; months: { from: string; to: string; label: string }[]; from: string; to: string; rows: Row[] }>(`/api/depart${qs({ month, site_id: siteId, agency_id: agencyId })}`) });
   const all = useQuery({ queryKey: ['depart-agencies'], queryFn: () => api.get<any[]>('/api/depart/agencies') });
@@ -122,14 +123,14 @@ export default function Depart() {
         <label className="flex items-center gap-1.5 text-xs text-slate-600"><input type="checkbox" checked={onlyDue} onChange={(e) => setOnlyDue(e.target.checked)} /> Only with balance</label>
         {label && <span className="text-xs text-slate-500">{label}</span>}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          {sel.length > 0 && <button className="btn-sm inline-flex items-center gap-1.5 rounded-md bg-amber-300 px-2.5 font-bold text-amber-950 hover:bg-amber-400" title="Give the ticked workers a group name" onClick={() => setGrpDlg(true)}><Users className="h-4 w-4" /> Group ({sel.length})</button>}
-          {sel.length > 0 && <button className="btn-secondary btn-sm" title="Change the per-day rate of the ticked workers from a date" onClick={() => setRateBox(true)}><Tag className="h-4 w-4" /> Set rate ({sel.length})</button>}
-          {sel.length > 0 && <button className="btn-secondary btn-sm" title="Set Pay now = balance for the ticked workers" onClick={() => setAmt((p) => { const n = { ...p }; for (const w of rows) if (sel.includes(w.id)) n[w.id] = String(Math.max(0, w.balance)); return n; })}><Wand2 className="h-4 w-4" /> Fill balance</button>}
-          {sel.length > 0 && <button className="btn-secondary btn-sm" title="Print / PDF the slips of the ticked workers" onClick={() => setSlips(true)}><Printer className="h-4 w-4" /> Slips PDF ({sel.length})</button>}
-          {sel.length > 0 && (all.data ?? []).some((a) => a.is_salaried && rows.some((w) => sel.includes(w.id) && w.agency_id === a.id)) && <button className="btn-secondary btn-sm" onClick={() => setSalBox(true)}><Tag className="h-4 w-4" /> Set salary</button>}
-          <button className="btn-secondary btn-sm" disabled={!rows.length} title="Month sheet in Excel (ticked workers, or all shown)" onClick={() => setXls(true)}><FileSpreadsheet className="h-4 w-4 text-emerald-700" /> Excel{sel.length ? ` (${sel.length})` : ''}</button>
+          {may('depart.group') && sel.length > 0 && <button className="btn-sm inline-flex items-center gap-1.5 rounded-md bg-amber-300 px-2.5 font-bold text-amber-950 hover:bg-amber-400" title="Give the ticked workers a group name" onClick={() => setGrpDlg(true)}><Users className="h-4 w-4" /> Group ({sel.length})</button>}
+          {may('depart.rate') && sel.length > 0 && <button className="btn-secondary btn-sm" title="Change the per-day rate of the ticked workers from a date" onClick={() => setRateBox(true)}><Tag className="h-4 w-4" /> Set rate ({sel.length})</button>}
+          {may('depart.pay') && sel.length > 0 && <button className="btn-secondary btn-sm" title="Set Pay now = balance for the ticked workers" onClick={() => setAmt((p) => { const n = { ...p }; for (const w of rows) if (sel.includes(w.id)) n[w.id] = String(Math.max(0, w.balance)); return n; })}><Wand2 className="h-4 w-4" /> Fill balance</button>}
+          {may('depart.slips') && sel.length > 0 && <button className="btn-secondary btn-sm" title="Print / PDF the slips of the ticked workers" onClick={() => setSlips(true)}><Printer className="h-4 w-4" /> Slips PDF ({sel.length})</button>}
+          {may('depart.rate') && sel.length > 0 && (all.data ?? []).some((a) => a.is_salaried && rows.some((w) => sel.includes(w.id) && w.agency_id === a.id)) && <button className="btn-secondary btn-sm" onClick={() => setSalBox(true)}><Tag className="h-4 w-4" /> Set salary</button>}
+          {may('depart.slips') && <button className="btn-secondary btn-sm" disabled={!rows.length} title="Month sheet in Excel (ticked workers, or all shown)" onClick={() => setXls(true)}><FileSpreadsheet className="h-4 w-4 text-emerald-700" /> Excel{sel.length ? ` (${sel.length})` : ''}</button>}
           <button className="btn-secondary btn-sm" disabled={!rows.length} onClick={() => setAtt(true)}><CalendarDays className="h-4 w-4" /> View attendance{sel.length ? ` (${sel.length})` : ''}</button>
-          <button className="btn-primary btn-sm" disabled={!chosen.length} onClick={() => setOpen(true)}><IndianRupee className="h-4 w-4" /> Pay {chosen.length ? `${chosen.length} · ${money(total)}` : ''}</button>
+          {may('depart.pay') && <button className="btn-primary btn-sm" disabled={!chosen.length} onClick={() => setOpen(true)}><IndianRupee className="h-4 w-4" /> Pay {chosen.length ? `${chosen.length} · ${money(total)}` : ''}</button>}
         </div>
       </div>
       {q.isLoading || !q.data ? <Loading /> : !q.data.agencies.length ? (
@@ -152,7 +153,7 @@ export default function Depart() {
         </div>
       )}
           <DataTable grid dense search storageKey="depart-pay" rows={rows} columns={shownCols} selected={sel} onSelect={select} initialSort={{ key: 'pin', dir: 'asc' }} onRefresh={() => q.refetch()} found={(n) => `(${n}) workers found`}
-            actions={<button className="btn-primary btn-sm" disabled={!chosen.length} onClick={() => setOpen(true)}><IndianRupee className="h-4 w-4" /> Pay {chosen.length ? `${chosen.length} · ${money(total)}` : ''}</button>} empty={<Empty title={onlyDue ? 'Nothing left to pay' : 'No attendance'} />} />
+            actions={may('depart.pay') && <button className="btn-primary btn-sm" disabled={!chosen.length} onClick={() => setOpen(true)}><IndianRupee className="h-4 w-4" /> Pay {chosen.length ? `${chosen.length} · ${money(total)}` : ''}</button>} empty={<Empty title={onlyDue ? 'Nothing left to pay' : 'No attendance'} />} />
         </>
       )}
       {open && q.data && <PaySummary rows={chosen} pay={pay} siteId={siteId} dayHours={dh} onClose={() => setOpen(false)} onDone={() => { setOpen(false); setSel([]); setAmt({}); }} />}

@@ -9,11 +9,11 @@ import { logActivity } from '../lib/util';
 const fails = new Map<string, { n: number; until: number }>();
 
 export async function session(userId: string) {
-  const [u] = await sql`select id, username, name, role, all_sites from users where id = ${userId}`;
+  const [u] = await sql`select id, username, name, role, all_sites, perms from users where id = ${userId}`;
   const sites = u.role === 'admin' || u.all_sites
     ? await sql`select id, name from sites where is_active order by name`
     : await sql`select s.id, s.name from sites s join user_sites us on us.site_id = s.id where us.user_id = ${userId} and s.is_active order by s.name`;
-  return { user: { id: u.id, username: u.username, name: u.name, role: u.role }, sites, org: await getSetting('org'), main_site: await mainSite() };
+  return { user: { id: u.id, username: u.username, name: u.name, role: u.role, perms: u.perms ?? [] }, sites, org: await getSetting('org'), main_site: await mainSite() };
 }
 
 export default async function authRoutes(app: FastifyInstance) {

@@ -49,8 +49,8 @@ export default function Police() {
     { key: 'st', header: 'Status', sort: (w) => w.police_status, cell: (w) => <Badge>{w.police_status}</Badge> },
     { key: 'act', header: '', groupable: false, cell: (w) => (
       <span className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-        <Link to={`/workers/${w.id}/police-form?photo=1&docs=1`} className="btn-ghost btn-sm" title="Form" aria-label="Form"><Printer className="h-4 w-4" /></Link>
-        {can('write') && <button className="btn-ghost btn-sm" title="Photo of police-stamped form" onClick={() => setStampFor(w)}><Camera className="h-4 w-4" /></button>}
+        {can('police.print') && <Link to={`/workers/${w.id}/police-form?photo=1&docs=1`} className="btn-ghost btn-sm" title="Form" aria-label="Form"><Printer className="h-4 w-4" /></Link>}
+        {can('police.stamp') && <button className="btn-ghost btn-sm" title="Photo of police-stamped form" onClick={() => setStampFor(w)}><Camera className="h-4 w-4" /></button>}
       </span>
     ) },
   ];
@@ -64,10 +64,10 @@ export default function Police() {
       {sel.length > 0 && (
         <div className="sticky top-12 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-brand-50 p-2 ring-1 ring-brand-200">
           <span className="text-sm font-semibold">{sel.length} selected</span>
-          <button className="btn-primary btn-sm" onClick={() => nav(`/police/print?ids=${sel.join(',')}&photo=1&docs=1`)}><Printer className="h-3.5 w-3.5" /> Forms + Aadhaar/PAN → PDF / Print</button>
-          {can('write') && status !== 'submitted' && <button className="btn-secondary btn-sm" onClick={() => mark('submitted')}>Mark submitted</button>}
-          {can('write') && status !== 'approved' && <button className="btn-secondary btn-sm" onClick={() => mark('approved')}>Mark approved</button>}
-          {can('write') && status !== 'rejected' && <button className="btn-secondary btn-sm" onClick={() => mark('rejected')}>Mark rejected</button>}
+          {can('police.print') && <button className="btn-primary btn-sm" onClick={() => nav(`/police/print?ids=${sel.join(',')}&photo=1&docs=1`)}><Printer className="h-3.5 w-3.5" /> Forms + Aadhaar/PAN → PDF / Print</button>}
+          {can('police.status') && status !== 'submitted' && <button className="btn-secondary btn-sm" onClick={() => mark('submitted')}>Mark submitted</button>}
+          {can('police.status') && status !== 'approved' && <button className="btn-secondary btn-sm" onClick={() => mark('approved')}>Mark approved</button>}
+          {can('police.status') && status !== 'rejected' && <button className="btn-secondary btn-sm" onClick={() => mark('rejected')}>Mark rejected</button>}
         </div>
       )}
       <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-white p-2 shadow-fluent">
@@ -78,7 +78,7 @@ export default function Police() {
         </select>
         <select className="input !w-auto" value={grp} onChange={(e) => setGrp(e.target.value)}><option value="">All groups</option>{groups.map((g) => <option key={g} value={g}>{g}</option>)}<option value="__none">No group</option></select>
         <MultiSearch value={find} onChange={setFind} className="min-w-[220px] flex-1 sm:max-w-md" />
-        {can('write') && <button className="btn-sm ml-auto inline-flex items-center gap-1.5 rounded-md bg-amber-300 px-3 font-bold text-amber-950 hover:bg-amber-400 disabled:opacity-50" disabled={!counts.size} title="Form details that are the same for all workers of an agency (company, work, pay scale, landlord, acquaintances…)" onClick={() => setCommon(true)}><ClipboardList className="h-4 w-4" /> Agency form details</button>}
+        {can('police.agency_details') && <button className="btn-sm ml-auto inline-flex items-center gap-1.5 rounded-md bg-amber-300 px-3 font-bold text-amber-950 hover:bg-amber-400 disabled:opacity-50" disabled={!counts.size} title="Form details that are the same for all workers of an agency (company, work, pay scale, landlord, acquaintances…)" onClick={() => setCommon(true)}><ClipboardList className="h-4 w-4" /> Agency form details</button>}
       </div>
       {terms.length > 0 && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-sm shadow-fluent">
@@ -94,7 +94,7 @@ export default function Police() {
         </div>
       )}
       {isLoading ? <Loading /> : !inTab.length ? <div className="card"><Empty title={`No ${status} workers`} /></div> : (
-        <DataTable grid dense search storageKey="police" rows={list} columns={cols} selected={sel} onSelect={setSel} initialSort={{ key: 'pin', dir: 'asc' }} found={(n) => `(${n}) workers`} onRowClick={(w) => nav(`/workers/${w.id}/police-form?photo=1&docs=1`)} />
+        <DataTable grid dense search storageKey="police" rows={list} columns={cols} selected={sel} onSelect={setSel} initialSort={{ key: 'pin', dir: 'asc' }} found={(n) => `(${n}) workers`} onRowClick={can('police.print') ? (w) => nav(`/workers/${w.id}/police-form?photo=1&docs=1`) : undefined} />
       )}
       {common && <PoliceCommonDialog counts={counts} defaultAgency={agencyId && agencyId !== 'none' ? agencyId : ''} onClose={() => setCommon(false)} />}
       <CameraCapture open={!!stampFor} onClose={() => { if (!fileInput.current?.dataset.pending) setStampFor(null); }} title={stampFor ? `${stampFor.name} — stamped form` : ''} onPhoto={uploadStamp} onError={() => { if (fileInput.current) { fileInput.current.dataset.pending = '1'; fileInput.current.click(); } }} />

@@ -138,12 +138,12 @@ export default async function masterRoutes(app: FastifyInstance) {
   // Users (admin only)
   app.get('/api/users', async (req) => {
     requireAdmin(req);
-    return sql`select u.id, u.username, u.name, u.mobile, u.role, u.all_sites, u.is_active, u.created_at,
+    return sql`select u.id, u.username, u.name, u.mobile, u.role, u.perms, u.all_sites, u.is_active, u.created_at,
       coalesce((select json_agg(site_id) from user_sites where user_id = u.id), '[]') as site_ids from users u order by u.name`;
   });
   const userSchema = z.object({
     username: z.string().min(3).max(50).regex(/^[a-zA-Z0-9._-]+$/, 'Username: letters, numbers, . _ - only'), name: z.string().min(1).max(100), mobile: s(),
-    role: z.enum(['admin', 'supervisor', 'viewer']), all_sites: z.boolean().optional(), is_active: z.boolean().optional(),
+    role: z.enum(['admin', 'supervisor', 'viewer', 'custom']), perms: z.array(z.string().max(60)).max(300).optional(), all_sites: z.boolean().optional(), is_active: z.boolean().optional(),
     password: z.string().min(6).optional(), site_ids: z.array(z.string().uuid()).optional(),
   });
   const saveUser = async (req: FastifyRequest, id?: string) => {
@@ -156,7 +156,7 @@ export default async function masterRoutes(app: FastifyInstance) {
       const [r] = id ? await tx`update users set ${tx(b as any)} where id = ${id} returning id, username` : await tx`insert into users ${tx(b as any)} returning id, username`;
       if (!r) throw notFound();
       // Changed password / role / disabled: sign the user out everywhere.
-      if (id && (password || b.is_active === false || b.role)) await tx`update users set token_version = token_version + 1 where id = ${id}`;
+      if (id && (password || b.is_active === false || b.role || b.perms)) await tx`update users set token_version = token_version + 1 where id = ${id}`;
       if (site_ids) {
         await tx`delete from user_sites where user_id = ${r.id}`;
         for (const sid of site_ids) await tx`insert into user_sites values (${r.id}, ${sid})`;

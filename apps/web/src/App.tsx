@@ -40,7 +40,9 @@ function Guard({ children }: { children: JSX.Element }) {
   return children;
 }
 function AdminOnly({ children }: { children: JSX.Element }) {
-  return useAuth((s) => s.session?.user.role) === 'admin' ? children : <Navigate to="/" replace />;
+  const role = useAuth((s) => s.session?.user.role);
+  // Custom users: the layout checks the page against their permissions.
+  return role === 'admin' || role === 'custom' ? children : <Navigate to="/" replace />;
 }
 
 export default function App() {

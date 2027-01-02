@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 export interface Session {
-  user: { id: string; name: string; username: string; role: 'admin' | 'supervisor' | 'viewer' };
+  user: { id: string; name: string; username: string; role: 'admin' | 'supervisor' | 'viewer' | 'custom'; perms?: string[] };
   sites: { id: string; name: string }[];
   org: { name?: string; address?: string; phone?: string };
   /** The one site this installation runs for (no site pickers in the app). */

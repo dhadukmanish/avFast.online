@@ -359,7 +359,7 @@ export default async function workerRoutes(app: FastifyInstance) {
     await sql`update agencies set police_defaults = ${sql.json(defaults)} where id = ${id}`;
     let extra = '';
     if (b.agency) {
-      if (req.auth.role !== 'admin') extra = ' · contact / licence need admin';
+      if (req.auth.role !== 'admin' && !req.auth.grant) extra = ' · contact / licence need admin';
       else { await sql`update agencies set ${sql({ contact_person: b.agency.contact_person || null, mobile: b.agency.mobile || null, address: b.agency.address || null, license_no: b.agency.license_no || null })} where id = ${id}`; }
     }
     // Let the agency value show for everyone: clear the workers' own values of the rows filled here.

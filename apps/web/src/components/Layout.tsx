@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { BookOpenCheck, UserPlus, Table2, HandCoins, Building2, Calculator, CalendarCheck, ClipboardList, ChevronDown, ChevronsLeft, ChevronsRight, Cpu, FileText, HardHat, History, Home, IndianRupee, KeyRound, LayoutGrid, LogOut, Menu, ScanFace, Settings2, Shield, UserCog, Users, Wallet, X } from 'lucide-react';
-import { ROLE_NAMES } from '@afb/shared';
+import { ROLE_NAMES, moduleOfPath, rolePerms } from '@afb/shared';
 import { useAuth, useSite } from '@/lib/store';
 import { api, queryClient } from '@/lib/api';
 import { cx } from './ui';
@@ -69,10 +69,33 @@ export function useHiddenMenus(): string[] {
   return ((data?.menu?.hidden ?? []) as string[]).filter((x) => !ALWAYS_SHOWN.includes(x));
 }
 
+/** Custom users: may this menu / page be opened? (pages not in the permission list stay admin-only) */
+export function useMayOpen() {
+  const u = useAuth((s) => s.session?.user);
+  const perms = rolePerms(u?.role, u?.perms);
+  return (path: string) => {
+    if (u?.role !== 'custom') return true;
+    if (path === '/account') return true;
+    const m = moduleOfPath(path);
+    return !!m && perms.includes(`${m.key}.view`);
+  };
+}
+
 function useNav() {
   const role = useAuth((s) => s.session?.user.role);
   const hidden = useHiddenMenus();
-  return NAV.map((g) => ({ ...g, items: g.items.filter((i) => (!i.admin || role === 'admin') && (!i.write || role !== 'viewer') && !hidden.includes(i.to)) })).filter((g) => g.items.length);
+  const may = useMayOpen();
+  return NAV.map((g) => ({ ...g, items: g.items.filter((i) => (role === 'custom' ? may(i.to) : (!i.admin || role === 'admin') && (!i.write || role !== 'viewer')) && !hidden.includes(i.to)) })).filter((g) => g.items.length);
+}
+
+/** Custom user on a page not given to them. */
+function NoAccess() {
+  return (
+    <div className="card mx-auto mt-10 max-w-md p-6 text-center">
+      <div className="text-lg font-semibold">No access to this page</div>
+      <p className="mt-1 text-sm text-slate-600">Ask the admin to give you this page in Users → Permissions.</p>
+    </div>
+  );
 }
 
 /** Sidebar folded to icons only (desktop), remembered in this browser. */
@@ -123,7 +146,8 @@ function Sidebar({ onNavigate, collapsed = false, onToggle }: { onNavigate?: () 
 /** Quick way to Spot registration from every screen (people who can add workers). */
 function SpotButton() {
   const role = useAuth((s) => s.session?.user.role);
-  if (!role || role === 'viewer') return null;
+  const may = useMayOpen();
+  if (!role || role === 'viewer' || !may('/workers/spot')) return null;
   return (
     <NavLink to="/workers/spot" title="Spot registration — add many workers at once" className={({ isActive }) => cx('inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold shadow-sm transition', isActive ? 'bg-brand-700 text-white' : 'bg-brand-600 text-white hover:bg-brand-700')}>
       <UserPlus className="h-4 w-4" /><span className="hidden sm:inline">Spot registration</span>
@@ -185,6 +209,12 @@ export function AppLayout() {
   const [collapsed, setCollapsed] = useCollapsed();
   const loc = useLocation();
   const role = useAuth((s) => s.session?.user.role);
+  const may = useMayOpen();
+  const mayHere = may(loc.pathname);
+  const nav = useNavigate();
+  // Custom user without the dashboard: start on the first page they have.
+  const first = NAV.flatMap((g) => g.items).find((i) => may(i.to))?.to;
+  useEffect(() => { if (role === 'custom' && loc.pathname === '/' && !mayHere && first) nav(first, { replace: true }); }, [role, loc.pathname, mayHere, first]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setDrawer(false), [loc.pathname]);
   const title = TITLES.find(([re]) => re.test(loc.pathname))?.[1] ?? '';
   const item = (to: string, label: string, icon: ReactNode, end?: boolean) => (
@@ -220,7 +250,7 @@ export function AppLayout() {
         </header>
         <div className="min-h-[calc(100vh-3rem)] bg-canvas lg:rounded-tl-xl print:bg-white">
           <main className="mx-auto max-w-[1680px] px-3 pb-28 pt-4 sm:px-5 lg:pb-3 print:max-w-none print:p-0">
-            <Outlet />
+            {mayHere ? <Outlet /> : <NoAccess />}
           </main>
         </div>
       </div>

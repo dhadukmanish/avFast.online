@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Download, Eye, FileText, Image as ImageIcon, IndianRupee, Pencil, Plus, Send, Trash2, Unlock } from 'lucide-react';
 import { fmtDate, money, todayIST } from '@afb/shared';
 import { api, qs, useSave } from '@/lib/api';
-import { useAgencies, useSiteId } from '@/lib/hooks';
+import { useAgencies, usePerm, useSiteId } from '@/lib/hooks';
 import { useAuth } from '@/lib/store';
 import { makePdf } from '@/lib/agencyReport';
 import { UNITS, billMessage, drawBill, drawStatement, qtyText, statementMessage, type Bill, type Lang } from '@/lib/billChallan';
@@ -18,6 +18,7 @@ type Status = 'all' | 'due' | 'paid';
 /** Bills (invoices) of agencies that are not Depart and not Salaried, with part payments and WhatsApp challan. */
 export default function VendorBills() {
   const siteId = useSiteId();
+  const may = usePerm();
   const agencies = (useAgencies().data ?? []).filter((a: any) => !a.is_depart && !a.is_salaried);
   const [agencyId, setAgencyId] = useState('');
   const [status, setStatus] = useState<Status>('all');
@@ -52,8 +53,8 @@ export default function VendorBills() {
     { key: 'st', header: 'Status', cell: (b) => b.balance > 0.009 && b.due_now <= 0.009 ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">On hold</span> : b.balance <= 0.009 ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">Paid</span> : b.paid > 0 ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">Part paid</span> : <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-800">Unpaid</span> },
     { key: 'act', header: '', groupable: false, cell: (b) => (
       <span className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-        {b.due_now > 0.009 && <button className="btn-sm inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 font-semibold text-white hover:bg-emerald-700" onClick={() => setPay({ agencyId: b.agency_id, billId: b.id })}><IndianRupee className="h-3.5 w-3.5" /> Pay</button>}
-        <button className="btn-ghost btn-sm" title="WhatsApp / download" onClick={() => setSend({ agencyId: b.agency_id, billId: b.id })}><Send className="h-4 w-4 text-emerald-700" /></button>
+        {may('ledger.pay') && b.due_now > 0.009 && <button className="btn-sm inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 font-semibold text-white hover:bg-emerald-700" onClick={() => setPay({ agencyId: b.agency_id, billId: b.id })}><IndianRupee className="h-3.5 w-3.5" /> Pay</button>}
+        {may('ledger.send') && <button className="btn-ghost btn-sm" title="WhatsApp / download" onClick={() => setSend({ agencyId: b.agency_id, billId: b.id })}><Send className="h-4 w-4 text-emerald-700" /></button>}
         <button className="btn-ghost btn-sm" title="Open" onClick={() => setView(b.id)}><Eye className="h-4 w-4" /></button>
       </span>
     ) },
@@ -70,9 +71,9 @@ export default function VendorBills() {
           {([['all', 'All'], ['due', 'Unpaid'], ['paid', 'Paid']] as const).map(([k, l]) => <button key={k} className={cx('px-3 py-1.5', status === k ? 'bg-brand-600 text-white' : 'bg-white text-slate-600')} onClick={() => setStatus(k)}>{l}</button>)}
         </div>
         <span className="ml-auto flex flex-wrap gap-1.5">
-          {agencyId && <button className="btn-secondary btn-sm" onClick={() => setSend({ agencyId })}><Send className="h-4 w-4 text-emerald-700" /> Statement</button>}
-          <button className="btn-sm inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50" disabled={!all.some((b) => b.due_now > 0.009)} onClick={() => setPay({ agencyId: agencyId || (all.find((b) => b.due_now > 0.009)?.agency_id ?? '') })}><IndianRupee className="h-4 w-4" /> Pay</button>
-          <button className="btn-primary btn-sm" onClick={() => setEdit('new')}><Plus className="h-4 w-4" /> New bill</button>
+          {agencyId && may('ledger.send') && <button className="btn-secondary btn-sm" onClick={() => setSend({ agencyId })}><Send className="h-4 w-4 text-emerald-700" /> Statement</button>}
+          {may('ledger.pay') && <button className="btn-sm inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50" disabled={!all.some((b) => b.due_now > 0.009)} onClick={() => setPay({ agencyId: agencyId || (all.find((b) => b.due_now > 0.009)?.agency_id ?? '') })}><IndianRupee className="h-4 w-4" /> Pay</button>}
+          {may('ledger.add') && <button className="btn-primary btn-sm" onClick={() => setEdit('new')}><Plus className="h-4 w-4" /> New bill</button>}
         </span>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-1 rounded-xl bg-white px-3 py-2 text-sm shadow-fluent">
@@ -252,15 +253,16 @@ function AddChildren({ bill: b, bills }: { bill: Bill; bills: Bill[] }) {
 
 function BillView({ bill: b, all, kids, onOpen, onClose, onEdit, onPay, onSend }: { bill: Bill; all: Bill[]; kids: Bill[]; onOpen: (id: string) => void; onClose: () => void; onEdit: () => void; onPay: () => void; onSend: () => void }) {
   const save = useSave({ invalidate: ['vendor-bills'] });
+  const may = usePerm();
   const [rel, setRel] = useState(false);
   const kidsHold = r2(kids.reduce((s, k) => s + k.hold_left, 0));
   return (
     <Modal open onClose={onClose} size="lg" title={<span>Bill #{b.bill_no} <span className="text-sm font-normal text-white/80">· {b.agency_name}</span></span>} footer={<>
-      {!b.payments.length && <button className="btn-secondary mr-auto text-red-700" onClick={() => confirm(`Delete bill #${b.bill_no}?`) && save.mutate({ method: 'del', url: `/api/vendor-bills/${b.id}` }, { onSuccess: onClose })}><Trash2 className="h-4 w-4" /> Delete</button>}
-      <button className="btn-secondary" onClick={onEdit}><Pencil className="h-4 w-4" /> Edit</button>
-      <button className="btn-secondary" onClick={onSend}><Send className="h-4 w-4 text-emerald-700" /> WhatsApp / PDF</button>
-      {(b.hold_left > 0.009 || kidsHold > 0.009) && <button className="btn-primary !bg-amber-500 !text-amber-950 hover:!bg-amber-400" onClick={() => setRel(true)}><Unlock className="h-4 w-4" /> Release hold</button>}
-      {b.due_now > 0.009 && <button className="btn-primary !bg-emerald-600 hover:!bg-emerald-700" onClick={onPay}><IndianRupee className="h-4 w-4" /> Pay</button>}
+      {may('ledger.delete') && !b.payments.length && <button className="btn-secondary mr-auto text-red-700" onClick={() => confirm(`Delete bill #${b.bill_no}?`) && save.mutate({ method: 'del', url: `/api/vendor-bills/${b.id}` }, { onSuccess: onClose })}><Trash2 className="h-4 w-4" /> Delete</button>}
+      {may('ledger.edit') && <button className="btn-secondary" onClick={onEdit}><Pencil className="h-4 w-4" /> Edit</button>}
+      {may('ledger.send') && <button className="btn-secondary" onClick={onSend}><Send className="h-4 w-4 text-emerald-700" /> WhatsApp / PDF</button>}
+      {may('ledger.release') && (b.hold_left > 0.009 || kidsHold > 0.009) && <button className="btn-primary !bg-amber-500 !text-amber-950 hover:!bg-amber-400" onClick={() => setRel(true)}><Unlock className="h-4 w-4" /> Release hold</button>}
+      {may('ledger.pay') && b.due_now > 0.009 && <button className="btn-primary !bg-emerald-600 hover:!bg-emerald-700" onClick={onPay}><IndianRupee className="h-4 w-4" /> Pay</button>}
     </>}>
       <div className={cx('mb-3 grid gap-2 text-center', b.hold > 0 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')}>
         <div className="rounded-lg bg-brand-50 p-2"><div className="text-xs text-slate-500">Total</div><div className="text-lg font-bold tabular-nums text-brand-800">{money(b.total)}</div></div>
@@ -268,8 +270,8 @@ function BillView({ bill: b, all, kids, onOpen, onClose, onEdit, onPay, onSend }
         <div className="rounded-lg bg-emerald-50 p-2"><div className="text-xs text-slate-500">Paid</div><div className="text-lg font-bold tabular-nums text-emerald-700">{money(b.paid)}</div></div>
         <div className={cx('rounded-lg p-2', b.due_now > 0.009 ? 'bg-red-50' : 'bg-emerald-50')}><div className="text-xs text-slate-500">Pay now</div><div className={cx('text-lg font-bold tabular-nums', b.due_now > 0.009 ? 'text-red-700' : 'text-emerald-700')}>{money(b.due_now)}</div></div>
       </div>
-      {b.bill_kind === 'child' && <LinkParent bill={b} bills={all} />}
-      {b.bill_kind !== 'child' && all.some((x) => x.bill_kind === 'child' && !x.parent_id && x.agency_id === b.agency_id) && <AddChildren bill={b} bills={all} />}
+      {may('ledger.edit') && b.bill_kind === 'child' && <LinkParent bill={b} bills={all} />}
+      {may('ledger.edit') && b.bill_kind !== 'child' && all.some((x) => x.bill_kind === 'child' && !x.parent_id && x.agency_id === b.agency_id) && <AddChildren bill={b} bills={all} />}
       {b.bill_kind === 'child' && b.parent_id && <button className="mb-2 rounded-full bg-violet-100 px-3 py-1 text-xs font-bold text-violet-800 hover:bg-violet-200" onClick={() => onOpen(b.parent_id!)}>Child bill of #{b.parent_no} — open parent</button>}
       <div className="mb-2 text-xs text-slate-500">{fmtDate(b.bill_date)}{b.ref_no ? ` · Ref ${b.ref_no}` : ''}{b.note ? ` · ${b.note}` : ''}</div>
       <table className="w-full text-sm">
@@ -301,7 +303,7 @@ function BillView({ bill: b, all, kids, onOpen, onClose, onEdit, onPay, onSend }
                 <span className="w-24 font-semibold">{fmtDate(r.release_date)}</span>
                 <span className="flex-1 text-xs text-slate-500">{[r.pct ? `${r.pct}% of hold` : '', r.note].filter(Boolean).join(' · ')}</span>
                 <span className="font-bold tabular-nums text-amber-700">{money(r.amount)}</span>
-                <button className="btn-ghost btn-sm" onClick={() => confirm(`Delete this release of ${money(r.amount)}?`) && save.mutate({ method: 'del', url: `/api/vendor-bill-releases/${r.id}` })} aria-label="Delete release"><Trash2 className="h-4 w-4 text-red-600" /></button>
+                {may('ledger.release') && <button className="btn-ghost btn-sm" onClick={() => confirm(`Delete this release of ${money(r.amount)}?`) && save.mutate({ method: 'del', url: `/api/vendor-bill-releases/${r.id}` })} aria-label="Delete release"><Trash2 className="h-4 w-4 text-red-600" /></button>}
               </div>
             ))}
           </div>
@@ -315,7 +317,7 @@ function BillView({ bill: b, all, kids, onOpen, onClose, onEdit, onPay, onSend }
               <span className="w-24 font-semibold">{fmtDate(p.pay_date)}</span>
               <span className="flex-1 text-xs text-slate-500">{[MODES[p.mode] ?? p.mode, p.reference].filter(Boolean).join(' · ')}</span>
               <span className="font-bold tabular-nums text-emerald-700">{money(p.amount)}</span>
-              <button className="btn-ghost btn-sm" onClick={() => confirm(`Delete this payment of ${money(p.amount)}?`) && save.mutate({ method: 'del', url: `/api/vendor-bill-payments/${p.id}` })} aria-label="Delete payment"><Trash2 className="h-4 w-4 text-red-600" /></button>
+              {may('ledger.delete') && <button className="btn-ghost btn-sm" onClick={() => confirm(`Delete this payment of ${money(p.amount)}?`) && save.mutate({ method: 'del', url: `/api/vendor-bill-payments/${p.id}` })} aria-label="Delete payment"><Trash2 className="h-4 w-4 text-red-600" /></button>}
             </div>
           ))}
         </div>
