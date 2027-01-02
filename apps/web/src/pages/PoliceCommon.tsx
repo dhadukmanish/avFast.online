@@ -3,6 +3,7 @@ import { useAgencies, useIsAdmin } from '@/lib/hooks';
 import { useSave } from '@/lib/api';
 import { Field, Modal, Spinner, cx } from '@/components/ui';
 import { ROWS1, ROWS2 } from './PoliceForm';
+import { VoiceInput, hasVoice, useVoiceLang } from '@/components/VoiceInput';
 
 /** Form row with the same Gujarati + English words as the printed police form (kept outside the dialog so inputs keep focus). */
 function Row({ n, children, note }: { n: string; children: ReactNode; note?: string }) {
@@ -43,8 +44,9 @@ export function PoliceCommonDialog({ defaultAgency, counts, onClose }: { default
     setClear(false);
   }, [agencyId, agency?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = useSave<{ message: string }>({ invalidate: ['agencies', 'worker', 'workers'], onSuccess: (r) => { alert(r.message); onClose(); } });
-  const inp = (k: keyof D, ph = '', tel = false) => <input className="input" placeholder={ph} inputMode={tel ? 'tel' : undefined} value={f[k]} onChange={(e) => setF((p) => ({ ...p, [k]: e.target.value }))} />;
-  const agInp = (k: keyof typeof ag, ph: string, tel = false) => <input className="input" placeholder={ph} inputMode={tel ? 'tel' : undefined} value={ag[k]} disabled={!admin} onChange={(e) => setAg((p) => ({ ...p, [k]: e.target.value }))} />;
+  const [lang, setLang] = useVoiceLang();
+  const inp = (k: keyof D, ph = '', tel = false) => <VoiceInput lang={tel ? 'en-IN' : lang} tel={tel} placeholder={ph} value={f[k]} onChange={(v) => setF((p) => ({ ...p, [k]: v }))} />;
+  const agInp = (k: keyof typeof ag, ph: string, tel = false) => <VoiceInput lang={tel ? 'en-IN' : lang} tel={tel} placeholder={ph} value={ag[k]} disabled={!admin} onChange={(v) => setAg((p) => ({ ...p, [k]: v }))} />;
   const submit = () => agency && save.mutate({ method: 'put', url: `/api/agencies/${agency.id}/police`, body: { defaults: f, agency: admin ? ag : undefined, clear_workers: clear } });
   return (
     <Modal open onClose={onClose} size="xl" title={<span>Police form — agency details <span className="text-sm font-normal text-white/80">· same for every worker of the agency</span></span>} footer={<>
@@ -57,6 +59,15 @@ export function PoliceCommonDialog({ defaultAgency, counts, onClose }: { default
           {withWorkers.map((a) => <option key={a.id} value={a.id}>{a.name} · {counts.get(a.id)} worker(s)</option>)}
         </select>
       </Field>
+      {hasVoice && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-900">
+          <span>🎤 Tap the mic in a box and speak. Speak in:</span>
+          <span className="inline-flex overflow-hidden rounded-md text-xs font-semibold ring-1 ring-sky-300">
+            {(['gu-IN', 'en-IN'] as const).map((l) => <button key={l} type="button" className={cx('px-2.5 py-1', lang === l ? 'bg-sky-600 text-white' : 'bg-white text-sky-800')} onClick={() => setLang(l)}>{l === 'gu-IN' ? 'ગુજરાતી' : 'English'}</button>)}
+          </span>
+          <span className="text-sky-700">Mobile numbers: say the digits — only numbers are kept.</span>
+        </div>
+      )}
       <p className="mt-2 rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-900">Fill once — it shows on the police form of <b>every worker of this agency</b>, also workers added later. Change it here and all forms change. Leave a box blank to use the worker's own detail.</p>
       {agency && (
         <div className="mt-2">
