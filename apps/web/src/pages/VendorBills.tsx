@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Eye, FileText, Image as ImageIcon, IndianRupee, Pencil, Plus, Send, Trash2, Unlock } from 'lucide-react';
+import { Download, Eye, FileSpreadsheet, FileText, Image as ImageIcon, IndianRupee, Pencil, Plus, Send, Trash2, Unlock } from 'lucide-react';
 import { fmtDate, money, todayIST } from '@afb/shared';
 import { api, qs, useSave } from '@/lib/api';
 import { useAgencies, usePerm, useSiteId } from '@/lib/hooks';
 import { useAuth } from '@/lib/store';
 import { makePdf } from '@/lib/agencyReport';
+import { exportBillsExcel } from '@/lib/billsExcel';
 import { UNITS, billMessage, drawBill, drawStatement, qtyText, statementMessage, type Bill, type Lang } from '@/lib/billChallan';
 import { DataTable, type Column } from '@/components/DataTable';
 import { DateInput } from '@/components/DateInput';
@@ -18,6 +19,7 @@ type Status = 'all' | 'due' | 'paid';
 /** Bills (invoices) of agencies that are not Depart and not Salaried, with part payments and WhatsApp challan. */
 export default function VendorBills() {
   const siteId = useSiteId();
+  const site = useAuth((s) => s.session?.main_site?.name) ?? '';
   const may = usePerm();
   const agencies = (useAgencies().data ?? []).filter((a: any) => !a.is_depart && !a.is_salaried);
   const [agencyId, setAgencyId] = useState('');
@@ -73,6 +75,7 @@ export default function VendorBills() {
         <span className="ml-auto flex flex-wrap gap-1.5">
           {agencyId && may('ledger.send') && <button className="btn-secondary btn-sm" onClick={() => setSend({ agencyId })}><Send className="h-4 w-4 text-emerald-700" /> Statement</button>}
           {may('ledger.pay') && <button className="btn-sm inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50" disabled={!all.some((b) => b.due_now > 0.009)} onClick={() => setPay({ agencyId: agencyId || (all.find((b) => b.due_now > 0.009)?.agency_id ?? '') })}><IndianRupee className="h-4 w-4" /> Pay</button>}
+          <button className="btn-secondary btn-sm" disabled={!bills.length} title="Excel: summary + one sheet per agency (the bills shown now)" onClick={() => exportBillsExcel(bills, site)}><FileSpreadsheet className="h-4 w-4 text-emerald-700" /> Excel</button>
           {may('ledger.add') && <button className="btn-primary btn-sm" onClick={() => setEdit('new')}><Plus className="h-4 w-4" /> New bill</button>}
         </span>
       </div>
