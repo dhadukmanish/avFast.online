@@ -362,66 +362,111 @@ function ReleaseDialog({ bill: b, kids, onClose }: { bill: Bill; kids: Bill[]; o
   );
 }
 
+type Entry = { pay_date: string; amount: string; bill: string; mode: string; reference: string; note: string };
+const newEntry = (prev?: Entry, bill = ''): Entry => ({ pay_date: prev?.pay_date ?? todayIST(), amount: '', bill, mode: prev?.mode ?? 'cash', reference: '', note: '' });
+
+/** Pay one agency: one or many entries (each with its own date, e.g. old payments), each to a bill or oldest bills first. Saved together. */
 function PayDialog({ bills, agencies, agencyId: a0, billId, onClose, onDone }: { bills: Bill[]; agencies: { id: string; name: string }[]; agencyId: string; billId?: string; onClose: () => void; onDone: (agencyId: string, billIds: string[]) => void }) {
   const [agencyId, setAgencyId] = useState(a0);
   const open = bills.filter((b) => b.agency_id === agencyId && b.due_now > 0.009).sort((a, b) => a.bill_date.localeCompare(b.bill_date) || a.bill_no - b.bill_no);
-  const [amt, setAmt] = useState<Record<string, string>>(() => { const b = bills.find((x) => x.id === billId); return b ? { [b.id]: String(b.due_now) } : {}; });
-  const [total, setTotal] = useState('');
-  const [f, setF] = useState({ pay_date: todayIST(), mode: 'cash', reference: '', note: '' });
-  const save = useSave<{ message: string }>({ invalidate: ['vendor-bills'], success: 'Payment saved' });
-  // Typed total → spread over the oldest bills first.
-  const spread = (v: string) => {
-    setTotal(v);
-    let left = Number(v) || 0;
-    const n: Record<string, string> = {};
-    for (const b of open) { if (left <= 0) break; const x = r2(Math.min(left, b.due_now)); n[b.id] = String(x); left = r2(left - x); }
-    setAmt(n);
-  };
-  const alloc = open.map((b) => ({ bill_id: b.id, amount: Number(amt[b.id]) || 0 })).filter((x) => x.amount > 0);
-  const sum = r2(alloc.reduce((s, x) => s + x.amount, 0));
-  const over = open.some((b) => (Number(amt[b.id]) || 0) > b.due_now + 0.001);
-  const submit = () => save.mutate({ method: 'post', url: '/api/vendor-bills/pay', body: { agency_id: agencyId, ...f, alloc } }, { onSuccess: () => onDone(agencyId, alloc.map((x) => x.bill_id)) });
+  const [rows, setRows] = useState<Entry[]>(() => { const b = bills.find((x) => x.id === billId); return [{ ...newEntry(undefined, b?.id ?? ''), amount: b ? String(b.due_now) : '' }]; });
+  const save = useSave<{ message: string }>({ invalidate: ['vendor-bills'] });
+  const setRow = (i: number, p: Partial<Entry>) => setRows((x) => x.map((r, j) => (j === i ? { ...r, ...p } : r)));
+
+  // Work out, entry by entry, which bill gets what (a chosen bill, or the oldest bills first with what is still left).
+  const left = new Map(open.map((b) => [b.id, b.due_now]));
+  const plan = rows.map((r) => {
+    let amt = Number(r.amount) || 0;
+    const alloc: { bill_id: string; amount: number }[] = [];
+    let err = '';
+    if (amt > 0 && r.bill) {
+      const l = left.get(r.bill) ?? 0;
+      if (amt > l + 0.001) err = `Only ${money(l)} left on this bill`;
+      else { alloc.push({ bill_id: r.bill, amount: r2(amt) }); left.set(r.bill, r2(l - amt)); }
+    } else if (amt > 0) {
+      for (const b of open) {
+        if (amt <= 0.001) break;
+        const l = left.get(b.id) ?? 0;
+        if (l <= 0.001) continue;
+        const x = r2(Math.min(l, amt));
+        alloc.push({ bill_id: b.id, amount: x });
+        left.set(b.id, r2(l - x)); amt = r2(amt - x);
+      }
+      if (amt > 0.001) err = `${money(amt)} more than all bills can take now`;
+    }
+    return { alloc, err };
+  });
+  const used = rows.map((r, i) => ({ r, p: plan[i] })).filter(({ r }) => (Number(r.amount) || 0) > 0);
+  const hasErr = plan.some((p) => p.err) || used.some(({ r }) => !r.pay_date);
+  const sum = r2(used.reduce((s, { r }) => s + (Number(r.amount) || 0), 0));
+  const paying = (id: string) => r2((open.find((b) => b.id === id)?.due_now ?? 0) - (left.get(id) ?? 0));
+  const submit = () => save.mutate({
+    method: 'post', url: '/api/vendor-bills/pay',
+    body: { agency_id: agencyId, payments: used.map(({ r, p }) => ({ pay_date: r.pay_date, mode: r.mode, reference: r.reference, note: r.note, alloc: p.alloc })) },
+  }, { onSuccess: (res) => { alert(res.message); onDone(agencyId, [...new Set(used.flatMap(({ p }) => p.alloc.map((x) => x.bill_id)))]); } });
+
   return (
-    <Modal open onClose={onClose} size="lg" title="Pay bills" footer={<>
-      <span className="mr-auto text-lg font-bold tabular-nums text-emerald-700">Pay {money(sum)}</span>
+    <Modal open onClose={onClose} size="xl" title="Pay bills" footer={<>
+      <span className="mr-auto text-lg font-bold tabular-nums text-emerald-700">Pay {money(sum)}{used.length > 1 && <span className="ml-2 text-sm font-semibold text-slate-500">in {used.length} entries</span>}</span>
       <button className="btn-secondary" onClick={onClose}>Cancel</button>
-      <button className="btn-primary !bg-emerald-600 hover:!bg-emerald-700" disabled={!alloc.length || over || save.isPending} onClick={submit}>{save.isPending && <Spinner />} Save payment</button>
+      <button className="btn-primary !bg-emerald-600 hover:!bg-emerald-700" disabled={!used.length || hasErr || save.isPending} onClick={submit}>{save.isPending && <Spinner />} Save {used.length > 1 ? `${used.length} payments` : 'payment'}</button>
     </>}>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Agency / vendor" className="sm:col-span-2">
-          <select className="input" value={agencyId} onChange={(e) => { setAgencyId(e.target.value); setAmt({}); setTotal(''); }}>
-            <option value="">Select…</option>
-            {agencies.filter((a) => bills.some((b) => b.agency_id === a.id && b.due_now > 0.009)).map((a) => <option key={a.id} value={a.id}>{a.name} · {money(r2(bills.filter((b) => b.agency_id === a.id).reduce((s, b) => s + b.due_now, 0)))} due</option>)}
-          </select>
-        </Field>
-        <Field label="Amount paid now ₹" hint="Fills the oldest bills first — or type per bill below"><input className="input text-lg font-bold tabular-nums" inputMode="decimal" placeholder="e.g. 10000" value={total} onChange={(e) => spread(e.target.value.replace(/[^0-9.]/g, ''))} /></Field>
-        <Field label="Date"><DateInput value={f.pay_date} onChange={(v) => setF((p) => ({ ...p, pay_date: v }))} /></Field>
-        <Field label="Mode"><select className="input" value={f.mode} onChange={(e) => setF((p) => ({ ...p, mode: e.target.value }))}>{Object.entries(MODES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-        <Field label="Reference (UPI / cheque no.)"><input className="input" value={f.reference} onChange={(e) => setF((p) => ({ ...p, reference: e.target.value }))} /></Field>
-      </div>
-      {!agencyId ? null : !open.length ? <div className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Nothing to pay now for this agency (any held money must be released first).</div> : (
+      <Field label="Agency / vendor">
+        <select className="input" value={agencyId} onChange={(e) => { setAgencyId(e.target.value); setRows([newEntry(rows[0])]); }}>
+          <option value="">Select…</option>
+          {agencies.filter((a) => bills.some((b) => b.agency_id === a.id && b.due_now > 0.009)).map((a) => <option key={a.id} value={a.id}>{a.name} · {money(r2(bills.filter((b) => b.agency_id === a.id).reduce((s, b) => s + b.due_now, 0)))} due</option>)}
+        </select>
+      </Field>
+      {!agencyId ? null : !open.length ? <div className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Nothing to pay now for this agency (any held money must be released first).</div> : <>
         <div className="mt-3 overflow-hidden rounded-lg border border-line">
           <table className="w-full text-sm">
-            <thead className="bg-brand-700 text-left text-xs text-white"><tr><th className="px-2 py-1.5">Bill</th><th className="px-2 py-1.5">Date</th><th className="px-2 py-1.5 text-right">Total</th><th className="px-2 py-1.5 text-right">Can pay now</th><th className="w-32 px-2 py-1.5 text-right">Pay ₹</th></tr></thead>
+            <thead className="bg-slate-100 text-left text-xs text-slate-600"><tr><th className="px-2 py-1.5">Bill</th><th className="px-2 py-1.5">Date</th><th className="px-2 py-1.5 text-right">Total</th><th className="px-2 py-1.5 text-right">Can pay now</th><th className="px-2 py-1.5 text-right">Paying now</th><th className="px-2 py-1.5 text-right">Left after</th></tr></thead>
             <tbody>
               {open.map((b) => {
-                const v = Number(amt[b.id]) || 0;
+                const v = paying(b.id);
                 return (
                   <tr key={b.id} className={cx('border-t border-slate-100', v > 0 && 'bg-emerald-50/60')}>
-                    <td className="px-2 py-1.5 font-bold text-brand-700">#{b.bill_no}<span className="block truncate text-[11px] font-normal text-slate-500">{b.lines.map((l) => l.description).join(', ')}</span></td>
+                    <td className="px-2 py-1.5 font-bold text-brand-700">#{b.bill_no}<span className="block max-w-[260px] truncate text-[11px] font-normal text-slate-500">{b.lines.map((l) => l.description).join(', ')}</span></td>
                     <td className="px-2 py-1.5">{fmtDate(b.bill_date)}</td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{money(b.total)}</td>
                     <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-[#B10E1C]">{money(b.due_now)}{b.hold_left > 0.009 && <span className="block text-[10px] font-normal text-amber-700">+{money(b.hold_left)} on hold</span>}</td>
-                    <td className="px-1 py-1"><input className={cx('input !py-1 text-right tabular-nums', v > b.due_now + 0.001 && '!border-red-500')} inputMode="decimal" placeholder="0" value={amt[b.id] ?? ''} onChange={(e) => { setTotal(''); setAmt((p) => ({ ...p, [b.id]: e.target.value.replace(/[^0-9.]/g, '') })); }} onDoubleClick={() => setAmt((p) => ({ ...p, [b.id]: String(b.due_now) }))} /></td>
+                    <td className="px-2 py-1.5 text-right font-bold tabular-nums text-emerald-700">{v > 0 ? money(v) : ''}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">{money(left.get(b.id) ?? 0)}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
-      )}
-      {over && <p className="mt-2 text-xs text-red-700">A bill gets more than it can be paid now (held money is paid only after Release hold).</p>}
-      <Field label="Note (optional)" className="mt-3"><input className="input" value={f.note} onChange={(e) => setF((p) => ({ ...p, note: e.target.value }))} /></Field>
+        <div className="mb-1 mt-4 flex items-center justify-between">
+          <span className="text-sm font-semibold">Payment entries <span className="font-normal text-slate-500">— add old dates too; all are saved together</span></span>
+          <button className="btn-secondary btn-sm" onClick={() => setRows((x) => [...x, newEntry(x[x.length - 1])])}><Plus className="h-4 w-4" /> Add entry</button>
+        </div>
+        <div className="overflow-x-auto rounded-lg border border-line">
+          <table className="w-full min-w-[760px] text-sm">
+            <thead className="bg-emerald-700 text-left text-xs font-semibold text-white"><tr><th className="w-8 px-2 py-2 text-right">#</th><th className="w-40 px-2 py-2">Date</th><th className="w-32 px-2 py-2 text-right">Amount ₹</th><th className="w-44 px-2 py-2">To bill</th><th className="w-28 px-2 py-2">Mode</th><th className="px-2 py-2">Reference / note</th><th className="w-8" /></tr></thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i} className={cx('border-t border-slate-100 align-top', plan[i].err && 'bg-red-50')}>
+                  <td className="px-2 py-2 text-right text-xs text-slate-400">{i + 1}</td>
+                  <td className="px-1 py-1"><DateInput value={r.pay_date} onChange={(v) => setRow(i, { pay_date: v })} /></td>
+                  <td className="px-1 py-1">
+                    <input className={cx('input !py-1.5 text-right font-bold tabular-nums', plan[i].err && '!border-red-500')} inputMode="decimal" placeholder="0" value={r.amount} onChange={(e) => setRow(i, { amount: dec(e.target.value) })} />
+                    {plan[i].err && <div className="mt-0.5 text-[11px] text-red-700">{plan[i].err}</div>}
+                    {!plan[i].err && !r.bill && plan[i].alloc.length > 0 && <div className="mt-0.5 text-[11px] text-slate-500">→ {plan[i].alloc.map((x) => `#${open.find((b) => b.id === x.bill_id)?.bill_no} ${money(x.amount)}`).join(', ')}</div>}
+                  </td>
+                  <td className="px-1 py-1"><select className="input !py-1.5" value={r.bill} onChange={(e) => setRow(i, { bill: e.target.value })}><option value="">Oldest bills first</option>{open.map((b) => <option key={b.id} value={b.id}>#{b.bill_no} · {fmtDate(b.bill_date)}</option>)}</select></td>
+                  <td className="px-1 py-1"><select className="input !py-1.5" value={r.mode} onChange={(e) => setRow(i, { mode: e.target.value })}>{Object.entries(MODES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td>
+                  <td className="px-1 py-1 space-y-1"><input className="input !py-1.5" placeholder="UPI / cheque no." value={r.reference} onChange={(e) => setRow(i, { reference: e.target.value })} /><input className="input !py-1.5 text-xs" placeholder="Note (optional)" value={r.note} onChange={(e) => setRow(i, { note: e.target.value })} /></td>
+                  <td className="py-2 pr-1">{rows.length > 1 && <button className="btn-ghost btn-sm !px-1.5 text-slate-400 hover:text-red-600" onClick={() => setRows((x) => x.filter((_, j) => j !== i))} aria-label="Remove entry"><Trash2 className="h-4 w-4" /></button>}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot><tr className="border-t-2 border-emerald-300 bg-emerald-50 font-bold"><td colSpan={2} className="px-2 py-2 text-right">Total</td><td className="px-2 py-2 text-right tabular-nums text-emerald-800">{money(sum)}</td><td colSpan={4} /></tr></tfoot>
+          </table>
+        </div>
+        <p className="mt-1 text-xs text-slate-500">Each entry is one payment with its own date, mode and reference. "Oldest bills first" fills the oldest bill, then the next.</p>
+      </>}
     </Modal>
   );
 }

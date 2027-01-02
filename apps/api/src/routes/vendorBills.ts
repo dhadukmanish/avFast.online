@@ -176,34 +176,43 @@ export default async function vendorBillRoutes(app: FastifyInstance) {
     return { message: 'Bill deleted' };
   });
 
-  /** One payment, split over one or more bills of the same agency (each part is kept against its bill). */
+  /**
+   * Payments to one agency, each split over one or more of its bills (each part is kept against its bill).
+   * Body: one payment { pay_date, mode, reference, note, alloc } or many { payments: [...] } — all saved together or none.
+   */
   app.post('/api/vendor-bills/pay', async (req) => {
-    const b = parse(z.object({
-      agency_id: z.string().uuid(), pay_date: date, mode: payModes.default('cash'), reference: txt(100), note: txt(300),
-      alloc: z.array(z.object({ bill_id: z.string().uuid(), amount: z.coerce.number().positive().max(1e9) })).min(1).max(500),
-    }), req.body);
+    const alloc = z.array(z.object({ bill_id: z.string().uuid(), amount: z.coerce.number().positive().max(1e9) })).min(1).max(500);
+    const one = z.object({ pay_date: date, mode: payModes.default('cash'), reference: txt(100), note: txt(300), alloc });
+    const raw = (req.body ?? {}) as Record<string, unknown>;
+    const b = parse(z.object({ agency_id: z.string().uuid(), payments: z.array(one).min(1).max(200) }),
+      Array.isArray(raw.payments) ? raw : { agency_id: raw.agency_id, payments: [raw] });
     const a = await eligible(b.agency_id);
-    const ids = [...new Set(b.alloc.map((x) => x.bill_id))];
-    if (ids.length !== b.alloc.length) throw badRequest('A bill is given twice');
+    for (const p of b.payments) if (new Set(p.alloc.map((x) => x.bill_id)).size !== p.alloc.length) throw badRequest('A bill is given twice in one entry');
+    const ids = [...new Set(b.payments.flatMap((p) => p.alloc.map((x) => x.bill_id)))];
     const bills = await sql`select vb.id, vb.bill_no, vb.agency_id, vb.site_id, vb.total::float as total, vb.hold_amount::float as hold,
         coalesce((select sum(amount) from vendor_bill_payments p where p.bill_id = vb.id and not p.is_deleted), 0)::float as paid,
         coalesce((select sum(amount) from vendor_bill_releases r where r.bill_id = vb.id and not r.is_deleted), 0)::float as released
       from vendor_bills vb where vb.id in ${sql(ids)} and not vb.is_deleted`;
-    for (const x of b.alloc) {
-      const bill = bills.find((y) => y.id === x.bill_id);
+    // Check every bill against the sum of all entries for it.
+    const want = new Map<string, number>();
+    for (const p of b.payments) for (const x of p.alloc) want.set(x.bill_id, r2((want.get(x.bill_id) ?? 0) + x.amount));
+    for (const [id, amt] of want) {
+      const bill = bills.find((y) => y.id === id);
       if (!bill) throw notFound('Bill not found');
       if (bill.agency_id !== b.agency_id) throw badRequest(`Bill #${bill.bill_no} is of another agency`);
       assertSite(req, bill.site_id);
       const left = r2(bill.total - bill.hold + bill.released - bill.paid);
-      if (r2(x.amount) > left + 0.001) throw badRequest(`Bill #${bill.bill_no}: only ₹${left} can be paid now${bill.hold - bill.released > 0.001 ? ` (₹${r2(bill.hold - bill.released)} is on hold)` : ''}`);
+      if (amt > left + 0.001) throw badRequest(`Bill #${bill.bill_no}: only ₹${left} can be paid now${bill.hold - bill.released > 0.001 ? ` (₹${r2(bill.hold - bill.released)} is on hold)` : ''}`);
     }
-    const receipt = randomUUID();
     await sql.begin(async (tx) => {
-      for (const x of b.alloc) await tx`insert into vendor_bill_payments ${tx({ bill_id: x.bill_id, agency_id: b.agency_id, receipt, pay_date: b.pay_date, amount: r2(x.amount), mode: b.mode, reference: b.reference, note: b.note, created_by: req.auth.id ?? null })}`;
+      for (const p of b.payments) {
+        const receipt = randomUUID();
+        for (const x of p.alloc) await tx`insert into vendor_bill_payments ${tx({ bill_id: x.bill_id, agency_id: b.agency_id, receipt, pay_date: p.pay_date, amount: r2(x.amount), mode: p.mode, reference: p.reference, note: p.note, created_by: req.auth.id ?? null })}`;
+      }
     });
-    const total = r2(b.alloc.reduce((s, x) => s + x.amount, 0));
-    await logActivity(req.auth.id ?? null, 'bill.pay', `${a.name}: ${total} over ${b.alloc.length} bill(s)`);
-    return { receipt, total, message: `Paid ₹${total} to ${a.name}` };
+    const total = r2([...want.values()].reduce((s, x) => s + x, 0));
+    await logActivity(req.auth.id ?? null, 'bill.pay', `${a.name}: ${total} in ${b.payments.length} entr${b.payments.length > 1 ? 'ies' : 'y'} over ${want.size} bill(s)`);
+    return { total, entries: b.payments.length, message: `Paid ₹${total} to ${a.name}${b.payments.length > 1 ? ` (${b.payments.length} entries)` : ''}` };
   });
 
   /** Release held money (work complete): a % of the hold or a ₹ amount; optionally also on all child bills (by %). */
